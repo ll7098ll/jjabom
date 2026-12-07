@@ -1,0 +1,296 @@
+(function timetableApp() {
+  'use strict';
+
+  const engine = globalThis.TimetableEngine;
+  const $ = id => document.getElementById(id);
+  const STORE = 'sigan.timetable.v1';
+  const colors = new Set(['mint', 'blue', 'purple', 'amber', 'rose', 'teal']);
+  const icons = {
+    calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h2m3 0h2m-7 3h2"/>',
+    week: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18m-12 0v11m6-11v11"/>',
+    books: '<path d="M12 6c-2-2-5-3-9-2v14c4-1 7 0 9 2 2-2 5-3 9-2V4c-4-1-7 0-9 2Zm0 0v14"/>',
+    people: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m0-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 4 4v2"/>',
+    person: '<circle cx="12" cy="8" r="3.4"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/>',
+    school: '<path d="M3 21h18M5 21V9l7-6 7 6v12m-9 0v-6h4v6M8 11h1m6 0h1"/>',
+    sliders: '<path d="M3 6h7m4 0h7M3 12h2m4 0h12M3 18h11m4 0h3"/><circle cx="12" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
+    home: '<path d="m3 11 9-8 9 8m-16-1v10h5v-6h4v6h5V10"/>',
+    printer: '<path d="M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7zM17 11h.1"/>',
+    chevron: '<path d="m9 5 7 7-7 7"/>',
+    down: '<path d="m6 9 6 6 6-6"/>',
+    wand: '<path d="m4 20 12-12 3 3L7 23Zm9-9 3 3M5 3v5M2.5 5.5h5M19 2v4m-2-2h4m-1 12v4m-2-2h4"/>',
+    clock: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+    edit: '<path d="m4 16-1 5 5-1L20 8l-4-4Zm10-10 4 4"/>',
+    menu: '<path d="M3 6h18M3 12h18M3 18h18"/>',
+    x: '<path d="m6 6 12 12M18 6 6 18"/>',
+    'check-circle': '<circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/>'
+  };
+
+  function icon(name) {
+    return `<svg aria-hidden="true" focusable="false" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
+  }
+  function hydrateIcons(root) {
+    for (const el of root.querySelectorAll('i[data-icon]')) el.innerHTML = icon(el.dataset.icon);
+  }
+  function escape(value) {
+    return String(value).replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[ch]);
+  }
+  function color(subject) { return 'color-' + (colors.has(subject.color) ? subject.color : 'purple'); }
+  function index(items) { return new Map(items.map(item => [item.id, item])); }
+
+  let model = engine.defaultModel();
+  let result;
+  let subjectFilter = '';
+  let teacherFilter = '';
+  let classFilter = '';
+  let detailLesson;
+  let busy = false;
+  let stored = true;
+  let noteTimer;
+  let generation = 0;
+  const mobile = matchMedia('(max-width: 920px)');
+
+  function restore() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE));
+      if (saved && !engine.validate(saved.model)) {
+        model = saved.model;
+        if (saved.result?.ok && validSavedLessons(saved.result.lessons)) result = saved.result;
+      }
+    } catch { /* A new session also works when local storage is unavailable. */ }
+    if (!result) result = engine.generate(model);
+  }
+
+  function validSavedLessons(lessons) {
+    if (!Array.isArray(lessons) || !lessons.length) return false;
+    const requirements = index(model.requirements);
+    const teachers = index(model.teachers);
+    const counts = new Map();
+    const teacherSlots = new Set();
+    const classSlots = new Set();
+    const subjectDays = new Set();
+    for (const lesson of lessons) {
+      const req = requirements.get(lesson?.requirementId);
+      if (!req || req.teacherId !== lesson.teacherId || req.subjectId !== lesson.subjectId || req.classId !== lesson.classId) return false;
+      const { slot, classId, teacherId, subjectId } = lesson;
+      if (!Number.isInteger(slot) || slot < 0 || slot >= 40 || slot % 8 >= model.periods) return false;
+      if (teachers.get(teacherId).blocked?.includes(slot) || model.classBlocked?.[classId]?.includes(slot)) return false;
+      const teacherKey = JSON.stringify([teacherId, slot]);
+      const classKey = JSON.stringify([classId, slot]);
+      const dayKey = JSON.stringify([classId, subjectId, Math.floor(slot / 8)]);
+      if (teacherSlots.has(teacherKey) || classSlots.has(classKey) || (model.spreadDays && subjectDays.has(dayKey))) return false;
+      teacherSlots.add(teacherKey);
+      classSlots.add(classKey);
+      subjectDays.add(dayKey);
+      counts.set(req.id, (counts.get(req.id) || 0) + 1);
+    }
+    return model.requirements.every(req => req.hours === counts.get(req.id));
+  }
+
+  function persist() {
+    try {
+      localStorage.setItem(STORE, JSON.stringify({ model, result }));
+      stored = true;
+    } catch { stored = false; }
+    $('storage-status').lastElementChild.textContent = stored ? '이 기기에 저장됨' : '이 기기에 저장할 수 없음';
+  }
+
+  function note(message) {
+    $('toast').textContent = message;
+    clearTimeout(noteTimer);
+    noteTimer = setTimeout(() => { $('toast').textContent = ''; }, 4200);
+  }
+
+  function setFilters() {
+    if (!model.subjects.some(s => s.id === subjectFilter)) subjectFilter = '';
+    function options(element, items, label, value) {
+      element.replaceChildren(new Option(label, ''), ...items.map(item => new Option(item.name, item.id)));
+      element.value = items.some(item => item.id === value) ? value : '';
+      return element.value;
+    }
+    teacherFilter = options($('teacher-filter'), model.teachers, '모든 교사', teacherFilter);
+    classFilter = options($('class-filter'), model.classes, '모든 학급', classFilter);
+  }
+
+  function renderMetrics() {
+    const hours = model.requirements.reduce((n, req) => n + req.hours, 0);
+    const specs = [
+      ['등록 과목', model.subjects.length, '개', 'books', '#6853a1', '#f0eaf9', 'subjects'],
+      ['전담 교사', model.teachers.length, '명', 'people', '#4975ac', '#e9f0fb', 'teachers'],
+      ['대상 학급', model.classes.length, '학급', 'school', '#3c8274', '#e6f3ee', 'classes'],
+      ['주당 수업', hours, '차시', 'clock', '#a57837', '#faf0de', 'subjects']
+    ];
+    $('metrics').innerHTML = specs.map(([label, count, unit, glyph, fg, bg, section]) => `
+      <button class="metric" data-settings="${section}" style="--metric-fg:${fg};--metric-bg:${bg}">
+        <span class="metric-icon"><i data-icon="${glyph}"></i></span>
+        <span><span class="metric-name">${label}</span><span class="metric-value">${count}<small>${unit}</small></span></span>
+      </button>`).join('');
+    hydrateIcons($('metrics'));
+  }
+
+  function renderSubjects() {
+    $('course-nav').innerHTML = model.subjects.map(s =>
+      `<button class="course-nav-btn ${color(s)}" data-subject="${escape(s.id)}" aria-pressed="${subjectFilter === s.id}"><span class="dot"></span>${escape(s.name)}</button>`
+    ).join('');
+    $('legend').innerHTML = model.subjects.filter(s => !subjectFilter || s.id === subjectFilter).map(s =>
+      `<span class="legend-item ${color(s)}"><span class="dot"></span>${escape(s.name)}</span>`
+    ).join('');
+  }
+
+  function renderTable() {
+    const classes = index(model.classes);
+    const teachers = index(model.teachers);
+    const subjects = index(model.subjects);
+    const labels = [teachers.get(teacherFilter)?.name, classes.get(classFilter)?.name, subjects.get(subjectFilter)?.name].filter(Boolean);
+    const bySlot = Array.from({ length: 40 }, () => []);
+    let count = 0;
+    if (result.ok) {
+      result.lessons.forEach((lesson, i) => {
+        const { classId, teacherId, subjectId, slot } = lesson;
+        if ((classFilter && classId !== classFilter) || (teacherFilter && teacherId !== teacherFilter) || (subjectFilter && subjectId !== subjectFilter)) return;
+        const subject = subjects.get(subjectId);
+        const cls = classes.get(classId).name;
+        const teacher = teachers.get(teacherId).name;
+        const when = `${engine.DAYS[Math.floor(slot / 8)]}요일 ${slot % 8 + 1}교시`;
+        bySlot[slot].push(`<button type="button" class="lesson ${color(subject)}" data-lesson="${i}" aria-label="${escape([when, subject.name, cls, teacher].join(', '))}">
+          <span class="lesson-title">${escape(subject.name)}</span><span class="lesson-meta">${escape(cls)} · ${escape(teacher)}</span></button>`);
+        count++;
+      });
+    }
+    $('filter-info').hidden = !labels.length;
+    if (labels.length) $('filter-info').innerHTML = `<span>${escape(labels.join(' · '))} &nbsp;·&nbsp; 주 ${count}차시</span><button id="clear-filters">필터 해제</button>`;
+    $('print-heading').textContent = (labels.length ? labels.join(' · ') : '전체 교사 · 전체 학급') + ` | 주 ${count}차시`;
+    $('print').disabled = !result.ok;
+    if (!result.ok || (labels.length && !count)) {
+      if (!model.requirements.length) {
+        const [section, action] = !model.classes.length ? ['classes', '학급 추가'] :
+          !model.subjects.length ? ['subjects', '과목 추가'] : ['teachers', model.teachers.length ? '담당 수업 배정' : '전담 교사 추가'];
+        $('table-wrap').innerHTML = `<div class="empty-state"><strong>첫 수업을 등록해 주세요</strong><p>학급과 과목을 등록하고, 전담 교사에게 학급별 과목과 주당 시수를 배정하세요.</p><button class="empty-action" data-settings="${section}">${action}</button></div>`;
+        return;
+      }
+      const message = result.ok ? '교사, 학급 또는 과목 필터를 변경해 보세요.' : result.message;
+      $('table-wrap').innerHTML = `<div class="empty-state"><strong>${result.ok ? '선택한 조건에 해당하는 수업이 없습니다' : '시간표를 생성하려면 조건을 확인해 주세요'}</strong><p>${escape(message)}</p></div>`;
+      return;
+    }
+    const rows = Array.from({ length: model.periods }, (_, p) => {
+      const cells = engine.DAYS.map((_, d) => `<td><div class="slot-list">${bySlot[d * 8 + p].join('')}</div></td>`).join('');
+      return `<tr><th scope="row">${p + 1}교시</th>${cells}</tr>`;
+    }).join('');
+    $('table-wrap').innerHTML = `<table class="timetable" aria-label="요일·교시별 전담시간표"><thead><tr><th scope="col">교시</th>${engine.DAYS.map(d => `<th scope="col">${d}요일</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  function render() {
+    $('example-footer').hidden = JSON.stringify(model) !== JSON.stringify(engine.defaultModel());
+    setFilters();
+    renderMetrics();
+    renderSubjects();
+    renderTable();
+  }
+
+  function closeMenu() {
+    document.body.classList.remove('menu-open');
+    $('sidebar').inert = mobile.matches;
+    $('open-menu').setAttribute('aria-expanded', 'false');
+    $('scrim').hidden = true;
+  }
+
+  function clearFilters() {
+    teacherFilter = classFilter = subjectFilter = '';
+    setFilters();
+    renderSubjects();
+    renderTable();
+  }
+
+  function settings(section, focusId, source = model) {
+    closeMenu();
+    globalThis.TimetableSettings.open(section, source, draft => {
+      if (JSON.stringify(draft) === JSON.stringify(source)) return;
+      model = draft;
+      if (result.ok && validSavedLessons(result.lessons)) {
+        persist();
+        render();
+        note(stored ? '설정을 저장했습니다.' : '이 기기에 설정을 저장할 수 없습니다.');
+      } else {
+        generate(true);
+      }
+    }, focusId);
+  }
+
+  async function generate(changed = false) {
+    const id = ++generation;
+    busy = true;
+    $('generate').disabled = true;
+    $('generate').lastElementChild.textContent = '생성 중…';
+    await new Promise(resolve => setTimeout(resolve, 35));
+    if (id !== generation) return;
+    try {
+      const next = engine.generate(model);
+      // A retry on an unchanged model may time out even when the previous schedule is valid.
+      if (next.ok || changed || !result.ok) result = next;
+      persist();
+      render();
+      const message = next.ok ? (changed ? '설정을 반영해 시간표를 생성했습니다.' : '새 주간 시간표를 생성했습니다.') : next.message;
+      note(stored ? message : message + ' 브라우저 저장 공간을 확인해 주세요.');
+    } finally {
+      busy = false;
+      $('generate').disabled = false;
+      $('generate').lastElementChild.textContent = '시간표 생성';
+    }
+  }
+
+  function showLesson(i) {
+    const lesson = result.lessons[i];
+    if (!lesson) return;
+    detailLesson = lesson;
+    const cls = model.classes.find(c => c.id === lesson.classId);
+    const teacher = model.teachers.find(t => t.id === lesson.teacherId);
+    const subject = model.subjects.find(s => s.id === lesson.subjectId);
+    const req = model.requirements.find(r => r.id === lesson.requirementId);
+    $('lesson-time').textContent = `${engine.DAYS[Math.floor(lesson.slot / 8)]}요일 ${lesson.slot % 8 + 1}교시`;
+    $('lesson-title').textContent = subject.name;
+    $('lesson-details').innerHTML = [['학급', cls.name], ['담당 교사', teacher.name], ['주당 시수', req.hours + '차시']].map(([l,v]) => `<div><dt>${l}</dt><dd>${escape(v)}</dd></div>`).join('');
+    $('lesson-dialog').showModal();
+  }
+
+  hydrateIcons(document);
+  document.querySelector('.paper-grid').innerHTML = '<b></b>'.repeat(20);
+  restore();
+  render();
+  persist();
+
+  document.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.settings) settings(button.dataset.settings);
+    if (button.hasAttribute('data-subject')) {
+      subjectFilter = subjectFilter === button.dataset.subject ? '' : button.dataset.subject;
+      renderSubjects();
+      renderTable();
+      closeMenu();
+    }
+    if (button.hasAttribute('data-lesson') && !busy) showLesson(Number(button.dataset.lesson));
+    if (button.id === 'clear-filters') clearFilters();
+  });
+  $('teacher-filter').addEventListener('change', e => { teacherFilter = e.target.value; renderTable(); });
+  $('class-filter').addEventListener('change', e => { classFilter = e.target.value; renderTable(); });
+  $('generate').addEventListener('click', () => generate());
+  $('nav-week').addEventListener('click', () => { clearFilters(); closeMenu(); window.scrollTo(0, 0); });
+  $('start-blank').addEventListener('click', () => {
+    const blank = { classes: [], teachers: [], subjects: [], requirements: [], periods: 6, classBlocked: {}, spreadDays: true };
+    settings('classes', undefined, blank);
+  });
+  $('print').addEventListener('click', () => window.print());
+  $('open-menu').addEventListener('click', () => {
+    document.body.classList.add('menu-open');
+    $('sidebar').inert = false;
+    $('open-menu').setAttribute('aria-expanded', 'true');
+    $('scrim').hidden = false;
+    $('nav-week').focus();
+  });
+  $('scrim').addEventListener('click', closeMenu);
+  mobile.addEventListener('change', closeMenu);
+  closeMenu();
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && document.body.classList.contains('menu-open')) { closeMenu(); $('open-menu').focus(); } });
+  $('close-lesson').addEventListener('click', () => $('lesson-dialog').close());
+  $('lesson-dialog').addEventListener('click', e => { if (e.target === $('lesson-dialog')) $('lesson-dialog').close(); });
+  $('edit-lesson').addEventListener('click', () => { $('lesson-dialog').close(); settings('teachers', detailLesson.teacherId); });
+})();
