@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="254" viewBox="0 0 1200 254" role="img" aria-labelledby="title desc">
+  <title id="title">시간표 공방</title>
+  <desc id="desc">초등학교 전담교사 주간 시간표. 오른쪽 예시 표에 영어, 음악, 체육, 과학 수업이 요일별로 놓여 있다.</desc>
+  <defs>
+    <linearGradient id="surface" x2="1" y2=".3" gradientUnits="objectBoundingBox">
+      <stop stop-color="#302951"/><stop offset=".66" stop-color="#514582"/><stop offset="1" stop-color="#685b98"/>
+    </linearGradient>
+    <pattern id="grid" width="27" height="27" patternUnits="userSpaceOnUse">
+      <path d="M0 27V0h27" fill="none" stroke="#d8cfee" stroke-opacity=".13"/>
+    </pattern>
+  </defs>
+  <rect width="1200" height="254" rx="20" fill="url(#surface)"/>
+  <rect x="710" width="490" height="254" rx="20" fill="url(#grid)"/>
+  <g font-family="'Malgun Gothic','Apple SD Gothic Neo','Noto Sans KR',sans-serif">
+    <g transform="translate(57 42)">
+      <rect width="42" height="42" rx="12" fill="#dcd5ff"/>
+      <g fill="#574a91"><rect x="9" y="9" width="10" height="10" rx="2"/><rect x="23" y="9" width="10" height="10" rx="2" opacity=".6"/><rect x="9" y="23" width="10" height="10" rx="2" opacity=".6"/><rect x="23" y="23" width="10" height="10" rx="2"/></g>
+    </g>
+    <text x="113" y="69" fill="#ebe6fb" font-family="system-ui,sans-serif" font-size="16" letter-spacing="2.4">TIMETABLE STUDIO</text>
+    <text x="55" y="152" fill="#fff" font-weight="700" font-size="61">시간표 공방</text>
+    <text x="59" y="201" fill="#ece7f8" font-size="24">초등학교 전담교사 주간 시간표 생성기</text>
+    <g transform="translate(714 28)">
+      <rect x="5" y="7" width="433" height="193" rx="13" fill="#302951" opacity=".35"/>
+      <rect width="433" height="193" rx="13" fill="#fbfaff"/>
+      <g transform="translate(19 15)">
+        <g fill="#615c76" text-anchor="middle" font-size="16" font-weight="700">
+          <text x="39" y="19">월</text><text x="119" y="19">화</text><text x="199" y="19">수</text><text x="279" y="19">목</text><text x="359" y="19">금</text>
+        </g>
+        <rect y="32" width="395" height="127" rx="8" fill="#f1eef9"/>
+        <path d="M79 32v127m80-127v127m80-127v127m80-127v127M0 74h395M0 116h395" stroke="#fbfaff" stroke-width="5"/>
+        <g text-anchor="middle" font-size="16" font-weight="600">
+          <rect x="82" y="32" width="74" height="39" rx="6" fill="#d6ece0"/><text x="119" y="58" fill="#356050">영어</text>
+          <rect x="242" y="32" width="74" height="39" rx="6" fill="#d6ece0"/><text x="279" y="58" fill="#356050">영어</text>
+          <rect x="161" y="77" width="75" height="36" rx="6" fill="#e4d9f1"/><text x="199" y="101" fill="#62487b">음악</text>
+          <rect y="119" width="76" height="40" rx="6" fill="#dce8f6"/><text x="38" y="144" fill="#3d5d7b">체육</text>
+          <rect x="322" y="119" width="73" height="40" rx="6" fill="#f5e5bf"/><text x="359" y="144" fill="#765a26">과학</text>
+        </g>
+      </g>
+    </g>
+  </g>
+</svg>
