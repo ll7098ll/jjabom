@@ -15,6 +15,7 @@
     sliders: '<path d="M3 6h7m4 0h7M3 12h2m4 0h12M3 18h11m4 0h3"/><circle cx="12" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
     home: '<path d="m3 11 9-8 9 8m-16-1v10h5v-6h4v6h5V10"/>',
     printer: '<path d="M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7zM17 11h.1"/>',
+    download: '<path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/>',
     chevron: '<path d="m9 5 7 7-7 7"/>',
     down: '<path d="m6 9 6 6 6-6"/>',
     wand: '<path d="m4 20 12-12 3 3L7 23Zm9-9 3 3M5 3v5M2.5 5.5h5M19 2v4m-2-2h4m-1 12v4m-2-2h4"/>',
@@ -39,6 +40,9 @@
 
   let model = engine.defaultModel();
   let result;
+  let view = 'all';
+  let currentTable;
+  let exporting = false;
   let subjectFilter = '';
   let teacherFilter = '';
   let classFilter = '';
@@ -102,13 +106,21 @@
 
   function setFilters() {
     if (!model.subjects.some(s => s.id === subjectFilter)) subjectFilter = '';
-    function options(element, items, label, value) {
-      element.replaceChildren(new Option(label, ''), ...items.map(item => new Option(item.name, item.id)));
-      element.value = items.some(item => item.id === value) ? value : '';
+    function options(element, items, value) {
+      element.replaceChildren(...items.map(item => new Option(item.name, item.id)));
+      element.value = items.some(item => item.id === value) ? value : items[0]?.id ?? '';
       return element.value;
     }
-    teacherFilter = options($('teacher-filter'), model.teachers, '모든 교사', teacherFilter);
-    classFilter = options($('class-filter'), model.classes, '모든 학급', classFilter);
+    teacherFilter = options($('teacher-filter'), model.teachers, teacherFilter);
+    classFilter = options($('class-filter'), model.classes, classFilter);
+    if ((view === 'teacher' && !teacherFilter) || (view === 'class' && !classFilter)) view = 'all';
+    $('teacher-picker').hidden = view !== 'teacher';
+    $('class-picker').hidden = view !== 'class';
+    for (const button of document.querySelectorAll('[data-view]')) {
+      const mode = button.dataset.view;
+      button.setAttribute('aria-pressed', String(mode === view));
+      button.disabled = (mode === 'teacher' && !teacherFilter) || (mode === 'class' && !classFilter);
+    }
   }
 
   function renderMetrics() {
@@ -136,47 +148,73 @@
     ).join('');
   }
 
-  function renderTable() {
+  function tableSnapshot() {
     const classes = index(model.classes);
     const teachers = index(model.teachers);
     const subjects = index(model.subjects);
-    const labels = [teachers.get(teacherFilter)?.name, classes.get(classFilter)?.name, subjects.get(subjectFilter)?.name].filter(Boolean);
-    const bySlot = Array.from({ length: 40 }, () => []);
+    const selectedSubject = subjects.get(subjectFilter);
+    let title = '전체 시간표';
+    if (view === 'teacher') title = `전담교사별 시간표 · ${teachers.get(teacherFilter).name}`;
+    if (view === 'class') title = `반별 시간표 · ${classes.get(classFilter).name}`;
+    const days = engine.DAYS.map(day => day + '요일');
+    const rows = Array.from({ length: model.periods }, (_, p) => ({
+      period: (p + 1) + '교시', cells: days.map(() => [])
+    }));
     let count = 0;
     if (result.ok) {
       result.lessons.forEach((lesson, i) => {
         const { classId, teacherId, subjectId, slot } = lesson;
-        if ((classFilter && classId !== classFilter) || (teacherFilter && teacherId !== teacherFilter) || (subjectFilter && subjectId !== subjectFilter)) return;
+        if ((view === 'class' && classId !== classFilter) || (view === 'teacher' && teacherId !== teacherFilter) || (subjectFilter && subjectId !== subjectFilter)) return;
         const subject = subjects.get(subjectId);
-        const cls = classes.get(classId).name;
-        const teacher = teachers.get(teacherId).name;
-        const when = `${engine.DAYS[Math.floor(slot / 8)]}요일 ${slot % 8 + 1}교시`;
-        bySlot[slot].push(`<button type="button" class="lesson ${color(subject)}" data-lesson="${i}" aria-label="${escape([when, subject.name, cls, teacher].join(', '))}">
-          <span class="lesson-title">${escape(subject.name)}</span><span class="lesson-meta">${escape(cls)} · ${escape(teacher)}</span></button>`);
+        rows[slot % 8].cells[Math.floor(slot / 8)].push({
+          subject: subject.name, className: classes.get(classId).name, teacher: teachers.get(teacherId).name,
+          color: color(subject), index: i
+        });
         count++;
       });
     }
-    $('filter-info').hidden = !labels.length;
-    if (labels.length) $('filter-info').innerHTML = `<span>${escape(labels.join(' · '))} &nbsp;·&nbsp; 주 ${count}차시</span><button id="clear-filters">필터 해제</button>`;
-    $('print-heading').textContent = (labels.length ? labels.join(' · ') : '전체 교사 · 전체 학급') + ` | 주 ${count}차시`;
-    $('print').disabled = !result.ok;
-    if (!result.ok || (labels.length && !count)) {
+    const subtitle = [selectedSubject?.name, result.ok ? `주 ${count}차시` : '미편성'].filter(Boolean).join(' · ');
+    const filename = [title, selectedSubject?.name].filter(Boolean).join(' · ');
+    return { title, subtitle, days, rows, filename, count };
+  }
+
+  function updateOutputButtons() {
+    $('print').disabled = busy || !result.ok;
+    $('download-hwpx').disabled = busy || exporting || !result.ok;
+  }
+
+  function renderTable() {
+    if (busy) return;
+    currentTable = tableSnapshot();
+    const { title, subtitle, days, rows, count } = currentTable;
+    $('board-title').textContent = title;
+    const empty = result.ok && !count ? ' · 배정된 수업이 없습니다.' : '';
+    $('filter-info').innerHTML = `<span>${escape(subtitle + empty)}</span>${subjectFilter ? '<button id="clear-filters" type="button">과목 필터 해제</button>' : ''}`;
+    $('print-heading').textContent = subtitle;
+    updateOutputButtons();
+    if (!result.ok) {
       if (!model.requirements.length) {
         const [section, action] = !model.classes.length ? ['classes', '학급 추가'] :
           !model.subjects.length ? ['subjects', '과목 추가'] : ['teachers', model.teachers.length ? '담당 수업 배정' : '전담 교사 추가'];
         $('table-wrap').innerHTML = `<div class="empty-state"><strong>첫 수업을 등록해 주세요</strong><p>학급과 과목을 등록하고, 전담 교사에게 학급별 과목과 주당 시수를 배정하세요.</p><button class="empty-action" data-settings="${section}">${action}</button></div>`;
         return;
       }
-      const message = result.ok ? '교사, 학급 또는 과목 필터를 변경해 보세요.' : result.message;
-      const editRules = !result.ok && model.timeRules?.length ? '<button class="empty-action" data-settings="conditions">배정 조건 수정</button>' : '';
-      $('table-wrap').innerHTML = `<div class="empty-state"><strong>${result.ok ? '선택한 조건에 해당하는 수업이 없습니다' : '시간표를 생성하려면 조건을 확인해 주세요'}</strong><p>${escape(message)}</p>${editRules}</div>`;
+      const editRules = model.timeRules?.length ? '<button class="empty-action" data-settings="conditions">배정 조건 수정</button>' : '';
+      $('table-wrap').innerHTML = `<div class="empty-state"><strong>시간표를 생성하려면 조건을 확인해 주세요</strong><p>${escape(result.message)}</p>${editRules}</div>`;
       return;
     }
-    const rows = Array.from({ length: model.periods }, (_, p) => {
-      const cells = engine.DAYS.map((_, d) => `<td><div class="slot-list">${bySlot[d * 8 + p].join('')}</div></td>`).join('');
-      return `<tr><th scope="row">${p + 1}교시</th>${cells}</tr>`;
+    const tableRows = rows.map(row => {
+      const cells = row.cells.map((cell, day) => {
+        const lessons = cell.map(entry => {
+          const label = [days[day], row.period, entry.subject, entry.className, entry.teacher].join(', ');
+          return `<button type="button" class="lesson ${entry.color}" data-lesson="${entry.index}" aria-label="${escape(label)}">
+            <span class="lesson-title">${escape(entry.subject)}</span><span class="lesson-meta">${escape(entry.className)} · ${escape(entry.teacher)}</span></button>`;
+        }).join('');
+        return `<td><div class="slot-list">${lessons}</div></td>`;
+      }).join('');
+      return `<tr><th scope="row">${row.period}</th>${cells}</tr>`;
     }).join('');
-    $('table-wrap').innerHTML = `<table class="timetable" aria-label="요일·교시별 전담시간표"><thead><tr><th scope="col">교시</th>${engine.DAYS.map(d => `<th scope="col">${d}요일</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table>`;
+    $('table-wrap').innerHTML = `<table class="timetable" aria-labelledby="board-title"><thead><tr><th scope="col">교시</th>${days.map(d => `<th scope="col">${d}</th>`).join('')}</tr></thead><tbody>${tableRows}</tbody></table>`;
   }
 
   function render() {
@@ -198,11 +236,40 @@
     $('scrim').hidden = true;
   }
 
-  function clearFilters() {
-    teacherFilter = classFilter = subjectFilter = '';
+  function selectView(mode) {
+    view = mode;
+    if (mode === 'all') subjectFilter = '';
     setFilters();
     renderSubjects();
     renderTable();
+  }
+
+  async function downloadHwpx() {
+    if (busy || exporting || !result.ok || !currentTable) return;
+    const snapshot = currentTable;
+    exporting = true;
+    updateOutputButtons();
+    try {
+      const blob = await globalThis.TimetableHwpx.create(snapshot);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      const filename = snapshot.filename.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim();
+      link.download = Array.from(filename).slice(0, 120).join('').replace(/[. ]+$/g, '') + '.hwpx';
+      link.hidden = true;
+      document.body.append(link);
+      try {
+        link.click();
+      } finally {
+        link.remove();
+        setTimeout(() => URL.revokeObjectURL(url), 60000);
+      }
+    } catch {
+      note('한글 파일을 만들지 못했습니다. 다시 다운로드해 주세요.');
+    } finally {
+      exporting = false;
+      updateOutputButtons();
+    }
   }
 
   function settings(section, focusId, source = model) {
@@ -223,6 +290,7 @@
   async function generate(changed = false) {
     const id = ++generation;
     busy = true;
+    updateOutputButtons();
     $('generate').disabled = true;
     $('generate').lastElementChild.textContent = '생성 중…';
     await new Promise(resolve => setTimeout(resolve, 35));
@@ -232,13 +300,13 @@
       // A retry on an unchanged model may time out even when the previous schedule is valid.
       if (next.ok || changed || !result.ok) result = next;
       persist();
-      render();
       const message = next.ok ? (changed ? '설정을 반영해 시간표를 생성했습니다.' : '새 주간 시간표를 생성했습니다.') : next.message;
       note(stored ? message : message + ' 브라우저 저장 공간을 확인해 주세요.');
     } finally {
       busy = false;
       $('generate').disabled = false;
       $('generate').lastElementChild.textContent = '시간표 생성';
+      render();
     }
   }
 
@@ -265,6 +333,7 @@
   document.addEventListener('click', event => {
     const button = event.target.closest('button');
     if (!button) return;
+    if (button.dataset.view) selectView(button.dataset.view);
     if (button.dataset.settings) settings(button.dataset.settings);
     if (button.hasAttribute('data-subject')) {
       subjectFilter = subjectFilter === button.dataset.subject ? '' : button.dataset.subject;
@@ -273,17 +342,22 @@
       closeMenu();
     }
     if (button.hasAttribute('data-lesson') && !busy) showLesson(Number(button.dataset.lesson));
-    if (button.id === 'clear-filters') clearFilters();
+    if (button.id === 'clear-filters') {
+      subjectFilter = '';
+      renderSubjects();
+      renderTable();
+    }
   });
   $('teacher-filter').addEventListener('change', e => { teacherFilter = e.target.value; renderTable(); });
   $('class-filter').addEventListener('change', e => { classFilter = e.target.value; renderTable(); });
   $('generate').addEventListener('click', () => generate());
-  $('nav-week').addEventListener('click', () => { clearFilters(); closeMenu(); window.scrollTo(0, 0); });
+  $('nav-week').addEventListener('click', () => { selectView('all'); closeMenu(); window.scrollTo(0, 0); });
   $('start-blank').addEventListener('click', () => {
     const blank = { classes: [], teachers: [], subjects: [], requirements: [], periods: 6, classBlocked: {}, spreadDays: true };
     settings('classes', undefined, blank);
   });
   $('print').addEventListener('click', () => window.print());
+  $('download-hwpx').addEventListener('click', downloadHwpx);
   $('open-menu').addEventListener('click', () => {
     document.body.classList.add('menu-open');
     $('sidebar').inert = false;
