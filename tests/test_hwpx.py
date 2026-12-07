@@ -28,6 +28,32 @@ def export_hwpx(view):
 
 
 class HwpxTimetableTest(unittest.TestCase):
+    def test_collection_keeps_order_and_starts_each_timetable_on_a_new_page(self):
+        days = ["월요일", "화요일", "수요일", "목요일", "금요일"]
+        lesson = {"subject": "영어 & 표현", "teacher": "김서연", "className": "3학년 1반"}
+        titles = ["전체 시간표", "전담교사별 시간표 · 김서연", "반별 시간표 · 3학년 1반", "반별 시간표 · 빈 반"]
+        tables = [
+            {"title": title, "days": days, "rows": [
+                {"period": "1교시", "cells": [[lesson] if title != titles[-1] else [], [], [], [], []]}
+            ]}
+            for title in titles
+        ]
+        with export_hwpx({"title": "전담시간표 모음", "tables": tables}) as archive:
+            section = ET.fromstring(archive.read("Contents/section0.xml"))
+            headings = [
+                (p.findtext("hp:run/hp:t", namespaces=HP), p.get("pageBreak"))
+                for p in section.findall("hp:p", HP)
+                if p.findtext("hp:run/hp:t", namespaces=HP) in titles
+            ]
+            self.assertEqual(headings, list(zip(titles, ["0", "1", "1", "1"])))
+            grids = section.findall(".//hp:tbl", HP)
+            self.assertEqual(len(grids), len(titles))
+            self.assertEqual(len({grid.get("id") for grid in grids}), len(titles))
+            for i, grid in enumerate(grids):
+                text = "".join(grid.itertext())
+                self.assertEqual(text.count(lesson["subject"]), int(i < len(grids) - 1))
+                self.assertEqual(len(grid.findall("hp:tr/hp:tc", HP)), 12)
+
     def test_editable_week_grid_with_simultaneous_lessons(self):
         days = ["월요일", "화요일", "수요일", "목요일", "금요일"]
         lessons = [

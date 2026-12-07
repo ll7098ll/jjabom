@@ -41,7 +41,6 @@
   let model = engine.defaultModel();
   let result;
   let view = 'all';
-  let currentTable;
   let exporting = false;
   let subjectFilter = '';
   let teacherFilter = '';
@@ -148,34 +147,46 @@
     ).join('');
   }
 
-  function tableSnapshot() {
+  function buildTables(scope, subjectId = '') {
     const classes = index(model.classes);
     const teachers = index(model.teachers);
     const subjects = index(model.subjects);
-    const selectedSubject = subjects.get(subjectFilter);
-    let title = '전체 시간표';
-    if (view === 'teacher') title = `전담교사별 시간표 · ${teachers.get(teacherFilter).name}`;
-    if (view === 'class') title = `반별 시간표 · ${classes.get(classFilter).name}`;
+    const selectedSubject = subjects.get(subjectId);
     const days = engine.DAYS.map(day => day + '요일');
-    const rows = Array.from({ length: model.periods }, (_, p) => ({
-      period: (p + 1) + '교시', cells: days.map(() => [])
-    }));
-    let count = 0;
+    function emptyTable(title) {
+      const rows = Array.from({ length: model.periods }, (_, p) => ({
+        period: (p + 1) + '교시', cells: days.map(() => [])
+      }));
+      return { title, days, rows, count: 0 };
+    }
+    const all = scope.all ? emptyTable('전체 시간표') : null;
+    const teacherTables = new Map(scope.teachers.map(id => [id, emptyTable('전담교사별 시간표 · ' + teachers.get(id).name)]));
+    const classTables = new Map(scope.classes.map(id => [id, emptyTable('반별 시간표 · ' + classes.get(id).name)]));
+    const tables = [...(all ? [all] : []), ...teacherTables.values(), ...classTables.values()];
     if (result.ok) {
       result.lessons.forEach((lesson, i) => {
-        const { classId, teacherId, subjectId, slot } = lesson;
-        if ((view === 'class' && classId !== classFilter) || (view === 'teacher' && teacherId !== teacherFilter) || (subjectFilter && subjectId !== subjectFilter)) return;
-        const subject = subjects.get(subjectId);
-        rows[slot % 8].cells[Math.floor(slot / 8)].push({
+        if (subjectId && lesson.subjectId !== subjectId) return;
+        const { classId, teacherId, slot } = lesson;
+        const byTeacher = teacherTables.get(teacherId);
+        const byClass = classTables.get(classId);
+        if (!all && !byTeacher && !byClass) return;
+        const subject = subjects.get(lesson.subjectId);
+        const entry = {
           subject: subject.name, className: classes.get(classId).name, teacher: teachers.get(teacherId).name,
           color: color(subject), index: i
-        });
-        count++;
+        };
+        for (const table of [all, byTeacher, byClass]) {
+          if (table) {
+            table.rows[slot % 8].cells[Math.floor(slot / 8)].push(entry);
+            table.count++;
+          }
+        }
       });
     }
-    const subtitle = [selectedSubject?.name, result.ok ? `주 ${count}차시` : '미편성'].filter(Boolean).join(' · ');
-    const filename = [title, selectedSubject?.name].filter(Boolean).join(' · ');
-    return { title, subtitle, days, rows, filename, count };
+    for (const table of tables) {
+      table.subtitle = [selectedSubject?.name, result.ok ? `주 ${table.count}차시` : '미편성'].filter(Boolean).join(' · ');
+    }
+    return tables;
   }
 
   function updateOutputButtons() {
@@ -185,8 +196,12 @@
 
   function renderTable() {
     if (busy) return;
-    currentTable = tableSnapshot();
-    const { title, subtitle, days, rows, count } = currentTable;
+    const [table] = buildTables({
+      all: view === 'all',
+      teachers: view === 'teacher' ? [teacherFilter] : [],
+      classes: view === 'class' ? [classFilter] : []
+    }, subjectFilter);
+    const { title, subtitle, days, rows, count } = table;
     $('board-title').textContent = title;
     const empty = result.ok && !count ? ' · 배정된 수업이 없습니다.' : '';
     $('filter-info').innerHTML = `<span>${escape(subtitle + empty)}</span>${subjectFilter ? '<button id="clear-filters" type="button">과목 필터 해제</button>' : ''}`;
@@ -245,17 +260,20 @@
   }
 
   async function downloadHwpx() {
-    if (busy || exporting || !result.ok || !currentTable) return;
-    const snapshot = currentTable;
+    if (busy || exporting || !result.ok) return;
     exporting = true;
     updateOutputButtons();
     try {
-      const blob = await globalThis.TimetableHwpx.create(snapshot);
+      const tables = buildTables({
+        all: true,
+        teachers: model.teachers.map(teacher => teacher.id),
+        classes: model.classes.map(cls => cls.id)
+      });
+      const blob = await globalThis.TimetableHwpx.create({ title: '전담시간표 모음', tables });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      const filename = snapshot.filename.replace(/[<>:"/\\|?*\u0000-\u001f]/g, '_').replace(/\s+/g, ' ').trim();
-      link.download = Array.from(filename).slice(0, 120).join('').replace(/[. ]+$/g, '') + '.hwpx';
+      link.download = '전담시간표 모음.hwpx';
       link.hidden = true;
       document.body.append(link);
       try {

@@ -69,8 +69,9 @@
       '<hh:docOption><hh:linkinfo path="" pageInherit="0" footnoteInherit="0"/></hh:docOption><hh:trackchageConfig flags="56"/></hh:head>';
   }
 
-  function paragraph(contents, style = 0) {
-    return '<hp:p id="0" paraPrIDRef="' + style + '" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0">' + contents + '</hp:p>';
+  function paragraph(contents, style = 0, newPage = false) {
+    return '<hp:p id="0" paraPrIDRef="' + style + '" styleIDRef="0" pageBreak="' + Number(newPage) +
+      '" columnBreak="0" merged="0">' + contents + '</hp:p>';
   }
 
   function textRun(value, charStyleId = 0) {
@@ -88,7 +89,7 @@
       '<hp:cellMargin left="420" right="420" top="240" bottom="240"/></hp:tc>';
   }
 
-  function timetable({ days, rows }) {
+  function timetable({ days, rows }, index) {
     const head = ['교시', ...days].map((label, col) => cell(0, col, paragraph(textRun(label, 3), 1))).join('');
     const body = rows.map((row, index) => {
       const periodCell = cell(index + 1, 0, paragraph(textRun(row.period, 3), 1));
@@ -102,37 +103,44 @@
       });
       return '<hp:tr>' + periodCell + cells.join('') + '</hp:tr>';
     }).join('');
-    return '<hp:tbl id="1200000001" zOrder="0" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="' + (rows.length + 1) + '" colCnt="6" cellSpacing="0" borderFillIDRef="2" noAdjust="0">' +
+    return '<hp:tbl id="' + (1200000001 + index) + '" zOrder="' + index + '" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="' + (rows.length + 1) + '" colCnt="6" cellSpacing="0" borderFillIDRef="2" noAdjust="0">' +
       '<hp:sz width="' + width + '" widthRelTo="ABSOLUTE" height="0" heightRelTo="ABSOLUTE" protect="0"/>' +
       '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>' +
       '<hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:inMargin left="420" right="420" top="240" bottom="240"/>' +
       '<hp:tr>' + head + '</hp:tr>' + body + '</hp:tbl>';
   }
 
-  function sectionXml(data) {
+  function sectionXml(tables) {
     const setup = '<hp:run charPrIDRef="0">' + sectionProperties +
       '<hp:ctrl><hp:colPr id="" type="NEWSPAPER" layout="LEFT" colCount="1" sameSz="1" sameGap="0"/></hp:ctrl></hp:run>';
-    const anchor = '<hp:run charPrIDRef="0">' + timetable(data) + '<hp:t/></hp:run>';
-    return XML + '<hs:sec ' + namespaces + '>' + paragraph(setup + textRun(data.title, 1), 2) +
-      (data.subtitle ? paragraph(textRun(data.subtitle, 2), 3) : '') + paragraph(anchor) + '</hs:sec>';
+    const body = tables.map((table, index) => {
+      const first = index === 0;
+      const heading = paragraph((first ? setup : '') + textRun(table.title, 1), 2, !first);
+      const subtitle = table.subtitle ? paragraph(textRun(table.subtitle, 2), 3) : '';
+      const anchor = '<hp:run charPrIDRef="0">' + timetable(table, index) + '<hp:t/></hp:run>';
+      return heading + subtitle + paragraph(anchor);
+    }).join('');
+    return XML + '<hs:sec ' + namespaces + '>' + body + '</hs:sec>';
   }
 
-  function packageFiles(data) {
+  function packageFiles(title, tables) {
     const manifest = '<opf:manifest><opf:item id="header" href="Contents/header.xml" media-type="application/xml"/>' +
       '<opf:item id="section0" href="Contents/section0.xml" media-type="application/xml"/><opf:item id="settings" href="settings.xml" media-type="application/xml"/></opf:manifest>';
     const opf = XML + '<opf:package xmlns:opf="http://www.idpf.org/2007/opf/" version="" unique-identifier="" id="">' +
-      '<opf:metadata><opf:title>' + escaped(data.title) + '</opf:title><opf:language>ko</opf:language></opf:metadata>' + manifest +
+      '<opf:metadata><opf:title>' + escaped(title) + '</opf:title><opf:language>ko</opf:language></opf:metadata>' + manifest +
       '<opf:spine><opf:itemref idref="header" linear="yes"/><opf:itemref idref="section0" linear="yes"/></opf:spine></opf:package>';
     const rdf = 'http://www.hancom.co.kr/hwpml/2016/meta/pkg#';
     const parts = [['Contents/header.xml', 'HeaderFile'], ['Contents/section0.xml', 'SectionFile']].map(([path, type]) =>
       '<rdf:Description rdf:about=""><pkg:hasPart rdf:resource="' + path + '"/></rdf:Description>' +
       '<rdf:Description rdf:about="' + path + '"><rdf:type rdf:resource="' + rdf + type + '"/></rdf:Description>').join('');
-    const preview = [data.title, data.subtitle, ['교시', ...data.days].join('\t'), ...data.rows.map(row =>
-      [row.period, ...row.cells.map(lessons => lessons.map(l => [l.subject, l.teacher, l.className].join(' ')).join(' / '))].join('\t'))].filter(Boolean).join('\r\n');
+    const previews = tables.map(table => [table.title, table.subtitle, ['교시', ...table.days].join('\t'), ...table.rows.map(row =>
+      [row.period, ...row.cells.map(lessons => lessons.map(l => [l.subject, l.teacher, l.className].join(' ')).join(' / '))].join('\t'))].filter(Boolean).join('\r\n'));
+    if (title !== tables[0].title) previews.unshift(title);
+    const preview = previews.join('\r\n\r\n');
     return [
       ['mimetype', MIME],
       ['version.xml', XML + '<hv:HCFVersion xmlns:hv="' + NS + 'version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="0" buildNumber="1" os="1" xmlVersion="1.4" application="전담시간표 생성기" appVersion="1.0"/>'],
-      ['Contents/header.xml', headerXml()], ['Contents/section0.xml', sectionXml(data)], ['Contents/content.hpf', opf],
+      ['Contents/header.xml', headerXml()], ['Contents/section0.xml', sectionXml(tables)], ['Contents/content.hpf', opf],
       ['settings.xml', XML + '<ha:HWPApplicationSetting xmlns:ha="' + NS + 'app"><ha:CaretPosition listIDRef="0" paraIDRef="0" pos="0"/></ha:HWPApplicationSetting>'],
       ['Preview/PrvText.txt', preview],
       ['META-INF/container.rdf', XML + '<rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#" xmlns:pkg="' + rdf + '">' + parts + '<rdf:Description rdf:about=""><rdf:type rdf:resource="' + rdf + 'Document"/></rdf:Description></rdf:RDF>'],
@@ -187,11 +195,13 @@
   }
 
   function create(data) {
-    if (!data || !Array.isArray(data.days) || data.days.length !== 5 || !Array.isArray(data.rows) ||
-        data.rows.some(row => !Array.isArray(row.cells) || row.cells.length !== 5 || !row.cells.every(Array.isArray))) {
+    const tables = data?.tables === undefined ? [data] : data.tables;
+    if (!Array.isArray(tables) || !tables.length || tables.some(table => !table ||
+        !Array.isArray(table.days) || table.days.length !== 5 || !Array.isArray(table.rows) ||
+        table.rows.some(row => !row || !Array.isArray(row.cells) || row.cells.length !== 5 || !row.cells.every(Array.isArray)))) {
       throw new Error('주중 5일의 교시별 시간표가 필요합니다.');
     }
-    return zip(packageFiles(data));
+    return zip(packageFiles(data.title, tables));
   }
 
   globalThis.TimetableHwpx = Object.freeze({ create });
