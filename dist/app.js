@@ -83,7 +83,7 @@
       subjectDays.add(dayKey);
       counts.set(req.id, (counts.get(req.id) || 0) + 1);
     }
-    return model.requirements.every(req => req.hours === counts.get(req.id));
+    return model.requirements.every(req => req.hours === counts.get(req.id)) && engine.fitsTimeRules(model, lessons);
   }
 
   function persist() {
@@ -168,7 +168,8 @@
         return;
       }
       const message = result.ok ? '교사, 학급 또는 과목 필터를 변경해 보세요.' : result.message;
-      $('table-wrap').innerHTML = `<div class="empty-state"><strong>${result.ok ? '선택한 조건에 해당하는 수업이 없습니다' : '시간표를 생성하려면 조건을 확인해 주세요'}</strong><p>${escape(message)}</p></div>`;
+      const editRules = !result.ok && model.timeRules?.length ? '<button class="empty-action" data-settings="conditions">배정 조건 수정</button>' : '';
+      $('table-wrap').innerHTML = `<div class="empty-state"><strong>${result.ok ? '선택한 조건에 해당하는 수업이 없습니다' : '시간표를 생성하려면 조건을 확인해 주세요'}</strong><p>${escape(message)}</p>${editRules}</div>`;
       return;
     }
     const rows = Array.from({ length: model.periods }, (_, p) => {
@@ -180,6 +181,10 @@
 
   function render() {
     $('example-footer').hidden = JSON.stringify(model) !== JSON.stringify(engine.defaultModel());
+    const ruleCount = model.timeRules?.length || 0;
+    $('time-rule-count').hidden = !ruleCount;
+    $('time-rule-count').textContent = ruleCount;
+    $('time-rule-count').setAttribute('aria-label', `학년·과목별 시간 조건 ${ruleCount}개`);
     setFilters();
     renderMetrics();
     renderSubjects();
