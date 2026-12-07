@@ -3,80 +3,74 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#353371">
-  <title>시간표 공방 · 전담시간표 생성기</title>
-  <link rel="icon" href="mark.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="style.css">
-  <link rel="stylesheet" href="settings.css">
-  <script defer src="engine.js"></script>
-  <script defer src="settings.js"></script>
-  <script defer src="hwpx.js"></script>
-  <script defer src="app.js"></script>
+  <meta name="theme-color" content="#f9f8fc">
+  <meta name="description" content="전담교사의 담당 과목과 학급, 배정 조건에 맞춰 주간 시간표를 만들고 한글과 엑셀로 내려받으세요.">
+  <title>시간표 공방 · 소개와 사용법</title>
+  <link rel="icon" type="image/svg+xml" href="mark.svg">
+  <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="guide-examples.css">
+  <script defer src="guide-examples.js"></script>
+  <script defer src="home.js"></script>
 </head>
 <body>
-  <a href="#content" class="skip">본문으로 이동</a>
-  <aside class="sidebar" id="sidebar">
-    <a class="brand" href="#content" aria-label="시간표 공방 홈">
-      <img src="mark.svg" width="36" height="36" alt=""><span>시간표 공방</span>
-    </a>
-    <nav aria-label="주 메뉴">
-      <div class="nav-label">워크스페이스</div>
-      <button class="nav-link selected" id="nav-week" aria-current="page"><i data-icon="calendar"></i>주간 시간표</button>
-      <button class="nav-link" data-settings="subjects"><i data-icon="books"></i>과목 및 시수</button>
-      <button class="nav-link" data-settings="teachers"><i data-icon="people"></i>전담 교사</button>
-      <button class="nav-link" data-settings="classes"><i data-icon="school"></i>학급 관리</button>
-      <button class="nav-link" data-settings="conditions"><i data-icon="sliders"></i>배정 조건</button>
-    </nav>
-    <div class="side-courses">
-      <div class="side-section-title"><span class="nav-label">등록 과목</span><button type="button" class="icon-btn" data-settings="subjects" aria-label="등록 과목 관리"><i data-icon="edit"></i></button></div>
-      <div id="course-nav"></div>
+  <a href="#slides" class="skip">소개 슬라이드로 이동</a>
+  <header class="masthead">
+    <div class="nav-inner">
+      <a href="index.html" class="brand"><img width="35" height="35" src="mark.svg" alt="">시간표 공방</a>
+      <nav aria-label="메인 메뉴">
+        <a href="#intro" data-select="intro" data-nav="intro" aria-current="page">서비스 소개</a>
+        <a href="#register" data-select="register" data-nav="guide">사용법</a>
+      </nav>
+      <a href="generator.html" class="open-app">생성기 열기</a>
     </div>
-    <div class="workspace-footer" id="example-footer"><div><strong>예시 시간표 사용 중</strong><button id="start-blank">빈 시간표로 시작</button></div></div>
-  </aside>
-  <button class="scrim" id="scrim" aria-label="메뉴 닫기" hidden></button>
-  <div class="main-shell">
-    <header class="topbar">
-      <div class="breadcrumb"><button id="open-menu" class="icon-btn" aria-label="메뉴 열기" aria-expanded="false" aria-controls="sidebar"><i data-icon="menu"></i></button><i class="home-icon" data-icon="home"></i><span>워크스페이스</span><i data-icon="chevron" class="breadcrumb-sep"></i><strong>주간 시간표</strong></div>
-      <div class="output-actions"><button id="download-hwpx" class="print-btn download-btn" type="button" title="전체 시간표와 모든 전담교사별·반별 시간표를 한글 파일 하나로 다운로드" disabled><i data-icon="download"></i><span>한글 전체 다운로드</span></button>
-        <button id="print" class="print-btn" type="button"><i data-icon="printer"></i>인쇄</button></div>
-    </header>
-    <main id="content" tabindex="-1">
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-text"><h1 id="hero-title">전담시간표 생성기</h1>
-          <p>교사별 담당 수업과 배정 조건을 반영해 주간 시간표를 만드세요.</p>
-          <div class="hero-actions"><button id="generate"><i data-icon="wand"></i><span>시간표 생성</span></button><button class="condition-btn" data-settings="conditions"><i data-icon="sliders"></i>배정 조건<span id="time-rule-count" hidden></span></button></div>
+  </header>
+  <main>
+    <section class="showcase" id="slides" tabindex="0" role="region" aria-roledescription="캐러셀" aria-label="시간표 공방 소개와 사용법" data-active="intro">
+      <div class="slide-stage" role="group" aria-roledescription="슬라이드" aria-labelledby="slide-title">
+        <div class="visual" id="visual">
+          <img class="cover-img" src="planner.webp" alt="여러 색으로 수업 칸을 구분한 주간 시간표와 교구" fetchpriority="high" width="1200" height="800">
         </div>
-        <div class="hero-art" aria-hidden="true">
-          <div class="paper-shadow"></div><div class="back-paper"></div>
-          <div class="front-paper"><div class="binding b1"></div><div class="binding b2"></div><div class="paper-head"><b></b><em></em></div><div class="paper-line"></div><div class="paper-grid"></div></div>
-          <div class="pencil"><i></i></div>
-        </div>
-      </section>
-      <section class="metrics" id="metrics" aria-label="편성 현황"></section>
-      <section class="board" id="board" aria-labelledby="board-title">
-        <div class="view-bar" role="group" aria-label="시간표 보기">
-          <button type="button" data-view="all" aria-pressed="true">전체 시간표</button>
-          <button type="button" data-view="teacher" aria-pressed="false">전담교사별 시간표</button>
-          <button type="button" data-view="class" aria-pressed="false">반별 시간표</button>
-        </div>
-        <div class="board-toolbar"><div class="board-heading"><span class="heading-icon"><i data-icon="week"></i></span><h2 id="board-title">전체 시간표</h2></div>
-          <div class="filters">
-            <label class="select-wrap" id="teacher-picker" hidden><i data-icon="person"></i><select id="teacher-filter" aria-label="전담 교사 선택"></select><i data-icon="down"></i></label>
-            <label class="select-wrap" id="class-picker" hidden><i data-icon="school"></i><select id="class-filter" aria-label="학급 선택"></select><i data-icon="down"></i></label>
+        <div class="slide-copy">
+          <div id="slide-topic" class="topic">서비스 소개</div>
+          <h1 id="slide-title"><span>우리 학교</span><strong>전담시간표 만들기</strong></h1>
+          <p id="slide-body">한 교사가 맡은 여러 학년의 수업을 한 주에 배치하세요. 학급별 시수와 수업 가능 시간을 함께 반영합니다.</p>
+          <div class="hero-links">
+            <a class="primary-btn" href="generator.html"><i data-icon="calendar" aria-hidden="true"></i>시간표 만들기</a>
+            <a class="secondary-btn" href="#register" data-select="register" id="learn-link">사용법 보기</a>
           </div>
         </div>
-        <div id="filter-info" aria-live="polite"></div>
-        <p class="print-heading" id="print-heading"></p>
-        <div id="table-wrap"></div>
-        <div class="board-footer"><div id="legend"></div><span id="storage-status"><i data-icon="check-circle"></i><span>이 기기에 저장됨</span></span></div>
-      </section>
-    </main>
-  </div>
-  <dialog class="lesson-dialog" id="lesson-dialog" aria-labelledby="lesson-title">
-    <div class="detail-head"><span id="lesson-time"></span><button class="icon-btn" id="close-lesson" aria-label="닫기"><i data-icon="x"></i></button></div>
-    <h2 id="lesson-title"></h2><dl id="lesson-details"></dl>
-    <button class="detail-edit" id="edit-lesson"><i data-icon="edit"></i>담당 수업 편집</button>
-  </dialog>
-  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+      </div>
+      <div class="slide-controls">
+        <div class="counter" aria-hidden="true"><b id="current-number">01</b><span>/</span>05</div>
+        <div class="ticks" aria-label="슬라이드 선택">
+          <button type="button" data-select="intro" aria-label="서비스 소개 슬라이드" aria-current="step"></button>
+          <button type="button" data-select="register" aria-label="과목과 학급 등록 슬라이드"></button>
+          <button type="button" data-select="assign" aria-label="담당 수업 배정 슬라이드"></button>
+          <button type="button" data-select="rules" aria-label="배정 조건 설정 슬라이드"></button>
+          <button type="button" data-select="export" aria-label="시간표 조회와 다운로드 슬라이드"></button>
+        </div>
+        <div class="step-buttons"><button type="button" aria-label="이전 슬라이드" data-shift="-1"><i data-icon="left"></i></button><button type="button" aria-label="다음 슬라이드" data-shift="1"><i data-icon="right"></i></button></div>
+      </div>
+      <span class="sr-only" id="announce" aria-live="polite"></span>
+    </section>
+    <section class="guide" aria-labelledby="guide-title">
+      <div class="guide-title"><h2 id="guide-title">사용법 한눈에 보기</h2></div>
+      <div class="chapters">
+        <a href="#register" data-select="register" class="chapter lilac">
+          <span class="chapter-mark"><i data-icon="books"></i></span><div><h3>과목과 학급 등록</h3><p>편성할 과목과 학급 입력</p></div>
+        </a>
+        <a href="#assign" data-select="assign" class="chapter mint">
+          <span class="chapter-mark"><i data-icon="people"></i></span><div><h3>담당 수업 배정</h3><p>교사별 담당 수업과 시수 지정</p></div>
+        </a>
+        <a href="#rules" data-select="rules" class="chapter gold">
+          <span class="chapter-mark"><i data-icon="sliders"></i></span><div><h3>배정 조건 설정</h3><p>요일과 교시별 수업 조건 선택</p></div>
+        </a>
+        <a href="#export" data-select="export" class="chapter blue">
+          <span class="chapter-mark"><i data-icon="download"></i></span><div><h3>조회와 다운로드</h3><p>시간표 확인과 한글·엑셀 저장</p></div>
+        </a>
+      </div>
+    </section>
+  </main>
+  <footer><div><img src="mark.svg" width="21" height="21" alt=""><span>시간표 공방</span></div><span>초등학교 전담시간표 생성기</span></footer>
 </body>
 </html>

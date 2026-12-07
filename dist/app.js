@@ -4,6 +4,10 @@
   const engine = globalThis.TimetableEngine;
   const $ = id => document.getElementById(id);
   const STORE = 'sigan.timetable.v1';
+  const exportFormats = {
+    hwpx: { name: '한글', create: data => globalThis.TimetableHwpx.create(data) },
+    xlsx: { name: '엑셀', create: data => globalThis.TimetableXlsx.create(data) }
+  };
   const colors = new Set(['mint', 'blue', 'purple', 'amber', 'rose', 'teal']);
   const icons = {
     calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h2m3 0h2m-7 3h2"/>',
@@ -153,15 +157,21 @@
     const subjects = index(model.subjects);
     const selectedSubject = subjects.get(subjectId);
     const days = engine.DAYS.map(day => day + '요일');
-    function emptyTable(title) {
+    function emptyTable(title, sheetName) {
       const rows = Array.from({ length: model.periods }, (_, p) => ({
         period: (p + 1) + '교시', cells: days.map(() => [])
       }));
-      return { title, days, rows, count: 0 };
+      return { title, sheetName, days, rows, count: 0 };
     }
-    const all = scope.all ? emptyTable('전체 시간표') : null;
-    const teacherTables = new Map(scope.teachers.map(id => [id, emptyTable('전담교사별 시간표 · ' + teachers.get(id).name)]));
-    const classTables = new Map(scope.classes.map(id => [id, emptyTable('반별 시간표 · ' + classes.get(id).name)]));
+    const all = scope.all ? emptyTable('전체 시간표', '전체 시간표') : null;
+    const teacherTables = new Map(scope.teachers.map(id => {
+      const name = teachers.get(id).name;
+      return [id, emptyTable('전담교사별 시간표 · ' + name, '교사 · ' + name)];
+    }));
+    const classTables = new Map(scope.classes.map(id => {
+      const name = classes.get(id).name;
+      return [id, emptyTable('반별 시간표 · ' + name, '반 · ' + name)];
+    }));
     const tables = [...(all ? [all] : []), ...teacherTables.values(), ...classTables.values()];
     if (result.ok) {
       result.lessons.forEach((lesson, i) => {
@@ -191,7 +201,7 @@
 
   function updateOutputButtons() {
     $('print').disabled = busy || !result.ok;
-    $('download-hwpx').disabled = busy || exporting || !result.ok;
+    for (const ext of Object.keys(exportFormats)) $('download-' + ext).disabled = busy || exporting || !result.ok;
   }
 
   function renderTable() {
@@ -259,7 +269,7 @@
     renderTable();
   }
 
-  async function downloadHwpx() {
+  async function downloadTimetables(ext) {
     if (busy || exporting || !result.ok) return;
     exporting = true;
     updateOutputButtons();
@@ -269,11 +279,12 @@
         teachers: model.teachers.map(teacher => teacher.id),
         classes: model.classes.map(cls => cls.id)
       });
-      const blob = await globalThis.TimetableHwpx.create({ title: '전담시간표 모음', tables });
+      const title = '전담시간표 모음';
+      const blob = await exportFormats[ext].create({ title, tables });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
-      link.download = '전담시간표 모음.hwpx';
+      link.download = title + '.' + ext;
       link.hidden = true;
       document.body.append(link);
       try {
@@ -283,7 +294,7 @@
         setTimeout(() => URL.revokeObjectURL(url), 60000);
       }
     } catch {
-      note('한글 파일을 만들지 못했습니다. 다시 다운로드해 주세요.');
+      note(exportFormats[ext].name + ' 파일을 만들지 못했습니다. 다시 다운로드해 주세요.');
     } finally {
       exporting = false;
       updateOutputButtons();
@@ -375,7 +386,9 @@
     settings('classes', undefined, blank);
   });
   $('print').addEventListener('click', () => window.print());
-  $('download-hwpx').addEventListener('click', downloadHwpx);
+  for (const ext of Object.keys(exportFormats)) {
+    $('download-' + ext).addEventListener('click', () => downloadTimetables(ext));
+  }
   $('open-menu').addEventListener('click', () => {
     document.body.classList.add('menu-open');
     $('sidebar').inert = false;
