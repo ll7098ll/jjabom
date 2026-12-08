@@ -89,7 +89,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory dist
 Node.js와 Python이 설치되어 있으면 같은 위치에서 편성 조건과 두 파일 형식의 테스트를 실행할 수 있습니다.
 
 ```sh
-node --test tests/time-rules.test.cjs
+node --test
 python -B -m unittest discover -s tests -p "test_*.py" -v
 ```
 

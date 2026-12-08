@@ -82,14 +82,14 @@ console.log(result.ok ? result.lessons : result.message);
 | 한글 전체 다운로드 | `TimetableHwpx.create({title, tables})`가 편집 가능한 HWPX 표를 만든다. 각 시간표는 새 쪽에서 시작하고 긴 표는 여러 쪽에 이어진다. 표 구조는 ZIP 안의 `Contents/section0.xml`에서 확인할 수 있다. |
 | 엑셀 전체 다운로드 | `TimetableXlsx.create({title, tables})`가 표마다 시트 하나를 만든다. 시트 이름은 금지 문자, 길이, 중복을 처리하고 원래 제목은 시트 안에 적는다. 동시 수업이 많으면 같은 교시의 연속 행으로 표시한다. 시트 순서는 `xl/workbook.xml`, 셀과 문자열은 `xl/worksheets/`와 `xl/sharedStrings.xml`에서 확인한다. |
 
-두 **전체 다운로드**는 선택한 주에 대해 등록된 교사, 반, 특별실을 모두 `buildTables`에 넘긴다. 조회 필터를 바꾼 뒤에도 전체 시간표, 교사별 시간표, 반별 시간표, 특별실별 시간표가 등록 순서대로 들어가야 한다. 날짜가 지정된 기간 수업은 해당 주에만 포함되며 수업이 없는 교사·반·특별실에도 빈 주간표가 생긴다. 다운로드 버튼은 편성이 성공하고 생성 작업이 끝나면 활성화된다. 각 출력기는 브라우저에서 만든 `Blob`을 반환한다.
+두 **전체 다운로드**는 선택한 주에 대해 등록된 교사, 반, 특별실을 모두 `buildTables`에 넘긴다. 조회 필터를 바꾼 뒤에도 전체 시간표, 교사별 시간표, 반별 시간표, 특별실별 시간표가 등록 순서대로 들어가야 한다. 날짜가 지정된 기간 수업은 해당 주에만 포함되며 수업이 없는 교사·반·특별실에도 빈 주간표가 생긴다. 기본표 편성에 실패해도 등록한 기간 수업이 있으면 날짜별 시간표를 출력할 수 있다. 이때 각 표의 부제에 기본 주간표 미편성 상태를 표시한다. 각 출력기는 브라우저에서 만든 `Blob`을 반환한다.
 
 ## 검증 명령
 
 저장소 루트에서 Node.js와 Python으로 실행한다. Python 테스트는 `node` 명령을 호출해 실제 파일을 메모리에 생성하고 표준 라이브러리로 ZIP과 XML을 검사한다.
 
 ```sh
-node --test tests/time-rules.test.cjs
+node --test
 python -B -m unittest discover -s tests -p "test_*.py" -v
 ```
 

@@ -29,7 +29,8 @@
     }
 
     const forms = [...originals.values()].map(fromVisit);
-    if (!forms.length && draft.classes.length) forms.push(blank());
+    let unusedForm = !forms.length && draft.classes.length ? blank() : null;
+    if (unusedForm) forms.push(unusedForm);
     const initialState = JSON.stringify(forms);
     let selected = forms.find(form => form.id === focusId) || forms[0];
     const dialog = document.createElement('dialog');
@@ -110,6 +111,7 @@
       const added = new Map();
       const visits = [];
       for (const f of forms) {
+        if (f === unusedForm && f !== selected) continue;
         if (!f.title.trim()) { issue(f, 'title', '수업명을 입력해 주세요.'); return; }
         if (!draft.classes.some(cls => cls.id === f.classId)) { issue(f, 'classId', '수업을 받을 학급을 선택해 주세요.'); return; }
         let teacherId = f.teacherId;
@@ -173,6 +175,7 @@
       const input = event.target;
       const key = input.dataset.visitField;
       if (!selected || !key) return;
+      if (selected === unusedForm) unusedForm = null;
       feedback.replaceChildren();
       input.removeAttribute('aria-invalid');
       selected[key] = key === 'day' || key === 'period' ? Number(input.value) : input.value;
@@ -201,12 +204,15 @@
           selected = forms.find(f => f.id === button.dataset.id);
           render(); list.querySelector('[aria-pressed="true"]')?.focus(); break;
         case 'add': {
-          const pending = forms.find(f => !originals.has(f.id) && !f.title.trim());
-          selected = pending || blank();
-          if (!pending) forms.push(selected);
+          if (!unusedForm) {
+            unusedForm = blank();
+            forms.push(unusedForm);
+          }
+          selected = unusedForm;
           render(); field('title')?.focus(); break;
         }
         case 'delete': {
+          if (selected === unusedForm) unusedForm = null;
           const index = forms.indexOf(selected);
           forms.splice(index, 1);
           selected = forms[index] || forms[index - 1];
