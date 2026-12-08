@@ -107,7 +107,10 @@ button.metric:hover { border-color: #afa7d5; }
 .view-bar button { border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 13px 12px 11px; background: transparent; color: var(--muted); font-weight: 600; font-size: .89rem; }
 .view-bar button[aria-pressed="true"] { color: #55489b; border-bottom-color: #7062af; font-weight: 720; }
 .view-bar button:hover { background: #f8f7fc; }.view-bar button:disabled { cursor: default; }
-.filters:has(.select-wrap[hidden] + .select-wrap[hidden]) { display: none; }
+.location-option { display: inline-flex; gap: 6px; align-items: center; color: #515568; font-size: .88rem; white-space: nowrap; cursor: pointer; }
+.location-option input { accent-color: #6654a1; width: 16px; height: 16px; margin: 0; }
+.lesson-location { display:block; margin-top:4px; color:#474655; font-size:.77rem; font-weight:600; overflow-wrap:anywhere; }
+.room-block { display:block; border:1px dashed #c1c3cd; border-radius:5px; background:#f3f3f6; padding:6px; color:#646675; font-size:.8rem; text-align:center; }
 .heading-icon { width: 33px; height: 33px; border-radius: 9px; background: #f0eef9; color: #6358a5; }
 .board-heading h2 { font-size: 1.24rem; letter-spacing: -.065em; }
 .filters { gap: 7px; }
@@ -169,7 +172,7 @@ button.metric:hover { border-color: #afa7d5; }
   .metrics { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 8px; margin: 10px 0 14px; }.metric { padding: 11px 13px; }.metric-value { font-size: 1.23rem; }.metric-name { font-size: .8rem; }
   .board-toolbar { padding: 13px; align-items: flex-start; flex-direction: column; gap: 12px; }.board-heading h2 { font-size: 1.14rem; }.filters { width: 100%; }.select-wrap { flex: 1; }.select-wrap select { width: 100%; max-width: none; }
   .board-footer { flex-wrap: wrap; padding: 10px 13px; }.timetable { min-width: 665px; }.timetable th:first-child { position: sticky; left: 0; z-index: 1; width: 48px; }
-  .view-bar { gap: 0; padding: 0 5px; }.view-bar button { flex: 1 1 auto; padding: 11px 3px; font-size: .84rem; }
+  .view-bar { flex-wrap:wrap; gap: 0; padding: 0 5px; }.view-bar button { flex: 1 1 auto; padding: 11px 4px; font-size: .84rem; }.filters { flex-wrap:wrap; }
   .output-actions { gap: 5px; }.output-actions button { padding: 7px 8px; }
 }
 @media (max-width: 450px) { .hero-art { display:none; }.hero-text { max-width: 100%; }.hero p { max-width: none; }.breadcrumb { gap: 5px; } }

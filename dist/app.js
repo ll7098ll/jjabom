@@ -16,6 +16,7 @@
     people: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m0-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 4 4v2"/>',
     person: '<circle cx="12" cy="8" r="3.4"/><path d="M5 20v-1a7 7 0 0 1 14 0v1"/>',
     school: '<path d="M3 21h18M5 21V9l7-6 7 6v12m-9 0v-6h4v6M8 11h1m6 0h1"/>',
+    room: '<path d="M3 21h18M6 21V4h12v17M9 7h6v5H9zm5 9h1"/>',
     sliders: '<path d="M3 6h7m4 0h7M3 12h2m4 0h12M3 18h11m4 0h3"/><circle cx="12" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>',
     home: '<path d="m3 11 9-8 9 8m-16-1v10h5v-6h4v6h5V10"/>',
     printer: '<path d="M7 8V3h10v5M7 17H4V9h16v8h-3M7 14h10v7H7zM17 11h.1"/>',
@@ -49,6 +50,8 @@
   let subjectFilter = '';
   let teacherFilter = '';
   let classFilter = '';
+  let roomFilter = '';
+  let showLocations = true;
   let detailLesson;
   let busy = false;
   let stored = true;
@@ -61,6 +64,7 @@
       const saved = JSON.parse(localStorage.getItem(STORE));
       if (saved && !engine.validate(saved.model)) {
         model = saved.model;
+        showLocations = saved.showLocations !== false;
         if (saved.result?.ok && validSavedLessons(saved.result.lessons)) result = saved.result;
       }
     } catch { /* A new session also works when local storage is unavailable. */ }
@@ -68,7 +72,7 @@
   }
 
   function validSavedLessons(lessons) {
-    if (!Array.isArray(lessons) || !lessons.length) return false;
+    if (!Array.isArray(lessons) || (!lessons.length && !model.rooms?.length)) return false;
     const requirements = index(model.requirements);
     const teachers = index(model.teachers);
     const counts = new Map();
@@ -90,12 +94,13 @@
       subjectDays.add(dayKey);
       counts.set(req.id, (counts.get(req.id) || 0) + 1);
     }
-    return model.requirements.every(req => req.hours === counts.get(req.id)) && engine.fitsTimeRules(model, lessons);
+    return model.requirements.every(req => req.hours === counts.get(req.id)) &&
+      engine.fitsTimeRules(model, lessons) && engine.fitsRoomRules(model, lessons);
   }
 
   function persist() {
     try {
-      localStorage.setItem(STORE, JSON.stringify({ model, result }));
+      localStorage.setItem(STORE, JSON.stringify({ model, result, showLocations }));
       stored = true;
     } catch { stored = false; }
     $('storage-status').lastElementChild.textContent = stored ? '이 기기에 저장됨' : '이 기기에 저장할 수 없음';
@@ -116,13 +121,17 @@
     }
     teacherFilter = options($('teacher-filter'), model.teachers, teacherFilter);
     classFilter = options($('class-filter'), model.classes, classFilter);
-    if ((view === 'teacher' && !teacherFilter) || (view === 'class' && !classFilter)) view = 'all';
+    roomFilter = options($('room-filter'), model.rooms || [], roomFilter);
+    const available = { all: true, teacher: !!teacherFilter, class: !!classFilter, room: !!roomFilter };
+    if (!available[view]) view = 'all';
     $('teacher-picker').hidden = view !== 'teacher';
     $('class-picker').hidden = view !== 'class';
+    $('room-picker').hidden = view !== 'room';
+    $('show-locations').checked = showLocations;
     for (const button of document.querySelectorAll('[data-view]')) {
       const mode = button.dataset.view;
       button.setAttribute('aria-pressed', String(mode === view));
-      button.disabled = (mode === 'teacher' && !teacherFilter) || (mode === 'class' && !classFilter);
+      button.disabled = !available[mode];
     }
   }
 
@@ -155,13 +164,15 @@
     const classes = index(model.classes);
     const teachers = index(model.teachers);
     const subjects = index(model.subjects);
+    const rooms = index(model.rooms || []);
+    const requirements = index(model.requirements);
     const selectedSubject = subjects.get(subjectId);
     const days = engine.DAYS.map(day => day + '요일');
     function emptyTable(title, sheetName) {
       const rows = Array.from({ length: model.periods }, (_, p) => ({
         period: (p + 1) + '교시', cells: days.map(() => [])
       }));
-      return { title, sheetName, days, rows, count: 0 };
+      return { title, sheetName, days, rows, count: 0, bookingCount: 0 };
     }
     const all = scope.all ? emptyTable('전체 시간표', '전체 시간표') : null;
     const teacherTables = new Map(scope.teachers.map(id => {
@@ -172,29 +183,57 @@
       const name = classes.get(id).name;
       return [id, emptyTable('반별 시간표 · ' + name, '반 · ' + name)];
     }));
-    const tables = [...(all ? [all] : []), ...teacherTables.values(), ...classTables.values()];
+    const roomTables = new Map(scope.rooms.map(id => {
+      const name = rooms.get(id).name;
+      return [id, emptyTable('특별실별 시간표 · ' + name, '특별실 · ' + name)];
+    }));
+    const tables = [...(all ? [all] : []), ...teacherTables.values(), ...classTables.values(), ...roomTables.values()];
+    function addEntry(table, slot, entry) {
+      table.rows[slot % 8].cells[Math.floor(slot / 8)].push(entry);
+      if (entry.kind === 'booking') table.bookingCount++;
+      else if (entry.kind !== 'blocked') table.count++;
+    }
     if (result.ok) {
       result.lessons.forEach((lesson, i) => {
         if (subjectId && lesson.subjectId !== subjectId) return;
         const { classId, teacherId, slot } = lesson;
         const byTeacher = teacherTables.get(teacherId);
         const byClass = classTables.get(classId);
-        if (!all && !byTeacher && !byClass) return;
+        const room = rooms.get(requirements.get(lesson.requirementId)?.roomId);
+        const byRoom = roomTables.get(room?.id);
+        if (!all && !byTeacher && !byClass && !byRoom) return;
         const subject = subjects.get(lesson.subjectId);
         const entry = {
           subject: subject.name, className: classes.get(classId).name, teacher: teachers.get(teacherId).name,
-          color: color(subject), index: i
+          location: showLocations && room ? room.name : '', color: color(subject), index: i
         };
-        for (const table of [all, byTeacher, byClass]) {
-          if (table) {
-            table.rows[slot % 8].cells[Math.floor(slot / 8)].push(entry);
-            table.count++;
-          }
+        for (const table of [all, byTeacher, byClass, byRoom]) {
+          if (table) addEntry(table, slot, entry);
         }
       });
+      for (const room of rooms.values()) {
+        const roomTable = roomTables.get(room.id);
+        if (roomTable) {
+          for (const slot of room.blocked || []) {
+            if (slot % 8 < model.periods) addEntry(roomTable, slot, { kind: 'blocked', subject: '사용 불가' });
+          }
+        }
+        if (subjectId) continue;
+        for (const booking of room.bookings || []) {
+          const entry = {
+            kind: 'booking', roomId: room.id, subject: '고정 사용 · ' + booking.label,
+            className: classes.get(booking.classId)?.name || '', teacher: '',
+            location: showLocations ? room.name : '', color: 'color-teal'
+          };
+          for (const table of [all, classTables.get(booking.classId), roomTable]) {
+            if (table) addEntry(table, booking.slot, entry);
+          }
+        }
+      }
     }
     for (const table of tables) {
-      table.subtitle = [selectedSubject?.name, result.ok ? `주 ${table.count}차시` : '미편성'].filter(Boolean).join(' · ');
+      table.subtitle = [selectedSubject?.name, result.ok ? `주 ${table.count}차시` : '미편성',
+        table.bookingCount ? `고정 사용 ${table.bookingCount}건` : ''].filter(Boolean).join(' · ');
     }
     return tables;
   }
@@ -209,11 +248,12 @@
     const [table] = buildTables({
       all: view === 'all',
       teachers: view === 'teacher' ? [teacherFilter] : [],
-      classes: view === 'class' ? [classFilter] : []
+      classes: view === 'class' ? [classFilter] : [],
+      rooms: view === 'room' ? [roomFilter] : []
     }, subjectFilter);
     const { title, subtitle, days, rows, count } = table;
     $('board-title').textContent = title;
-    const empty = result.ok && !count ? ' · 배정된 수업이 없습니다.' : '';
+    const empty = result.ok && !count && !table.bookingCount ? ' · 배정된 수업이 없습니다.' : '';
     $('filter-info').innerHTML = `<span>${escape(subtitle + empty)}</span>${subjectFilter ? '<button id="clear-filters" type="button">과목 필터 해제</button>' : ''}`;
     $('print-heading').textContent = subtitle;
     updateOutputButtons();
@@ -231,9 +271,12 @@
     const tableRows = rows.map(row => {
       const cells = row.cells.map((cell, day) => {
         const lessons = cell.map(entry => {
-          const label = [days[day], row.period, entry.subject, entry.className, entry.teacher].join(', ');
-          return `<button type="button" class="lesson ${entry.color}" data-lesson="${entry.index}" aria-label="${escape(label)}">
-            <span class="lesson-title">${escape(entry.subject)}</span><span class="lesson-meta">${escape(entry.className)} · ${escape(entry.teacher)}</span></button>`;
+          if (entry.kind === 'blocked') return '<span class="room-block">사용 불가</span>';
+          const meta = [entry.className, entry.teacher].filter(Boolean).join(' · ');
+          const label = [days[day], row.period, entry.subject, meta, entry.location].filter(Boolean).join(', ');
+          const action = entry.kind === 'booking' ? `data-settings="rooms" data-focus-id="${escape(entry.roomId)}"` : `data-lesson="${entry.index}"`;
+          return `<button type="button" class="lesson ${entry.color}" ${action} aria-label="${escape(label)}">
+            <span class="lesson-title">${escape(entry.subject)}</span>${meta ? '<span class="lesson-meta">' + escape(meta) + '</span>' : ''}${entry.location ? '<span class="lesson-location">장소 · ' + escape(entry.location) + '</span>' : ''}</button>`;
         }).join('');
         return `<td><div class="slot-list">${lessons}</div></td>`;
       }).join('');
@@ -243,7 +286,13 @@
   }
 
   function render() {
-    $('example-footer').hidden = JSON.stringify(model) !== JSON.stringify(engine.defaultModel());
+    const example = engine.defaultModel();
+    // Earlier example timetables have no special rooms and still support starting from scratch.
+    if (!model.rooms) {
+      delete example.rooms;
+      for (const req of example.requirements) delete req.roomId;
+    }
+    $('example-footer').hidden = JSON.stringify(model) !== JSON.stringify(example);
     const ruleCount = model.timeRules?.length || 0;
     $('time-rule-count').hidden = !ruleCount;
     $('time-rule-count').textContent = ruleCount;
@@ -277,7 +326,8 @@
       const tables = buildTables({
         all: true,
         teachers: model.teachers.map(teacher => teacher.id),
-        classes: model.classes.map(cls => cls.id)
+        classes: model.classes.map(cls => cls.id),
+        rooms: (model.rooms || []).map(room => room.id)
       });
       const title = '전담시간표 모음';
       const blob = await exportFormats[ext].create({ title, tables });
@@ -349,7 +399,8 @@
     const req = model.requirements.find(r => r.id === lesson.requirementId);
     $('lesson-time').textContent = `${engine.DAYS[Math.floor(lesson.slot / 8)]}요일 ${lesson.slot % 8 + 1}교시`;
     $('lesson-title').textContent = subject.name;
-    $('lesson-details').innerHTML = [['학급', cls.name], ['담당 교사', teacher.name], ['주당 시수', req.hours + '차시']].map(([l,v]) => `<div><dt>${l}</dt><dd>${escape(v)}</dd></div>`).join('');
+    const room = model.rooms?.find(item => item.id === req.roomId);
+    $('lesson-details').innerHTML = [['학급', cls.name], ['담당 교사', teacher.name], ['수업 장소', room?.name || '미지정'], ['주당 시수', req.hours + '차시']].map(([l,v]) => `<div><dt>${l}</dt><dd>${escape(v)}</dd></div>`).join('');
     $('lesson-dialog').showModal();
   }
 
@@ -363,7 +414,7 @@
     const button = event.target.closest('button');
     if (!button) return;
     if (button.dataset.view) selectView(button.dataset.view);
-    if (button.dataset.settings) settings(button.dataset.settings);
+    if (button.dataset.settings) settings(button.dataset.settings, button.dataset.focusId);
     if (button.hasAttribute('data-subject')) {
       subjectFilter = subjectFilter === button.dataset.subject ? '' : button.dataset.subject;
       renderSubjects();
@@ -379,6 +430,12 @@
   });
   $('teacher-filter').addEventListener('change', e => { teacherFilter = e.target.value; renderTable(); });
   $('class-filter').addEventListener('change', e => { classFilter = e.target.value; renderTable(); });
+  $('room-filter').addEventListener('change', e => { roomFilter = e.target.value; renderTable(); });
+  $('show-locations').addEventListener('change', e => {
+    showLocations = e.target.checked;
+    persist();
+    renderTable();
+  });
   $('generate').addEventListener('click', () => generate());
   $('nav-week').addEventListener('click', () => { selectView('all'); closeMenu(); window.scrollTo(0, 0); });
   $('start-blank').addEventListener('click', () => {

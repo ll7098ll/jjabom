@@ -94,8 +94,11 @@
     const chunks = [];
     for (const lesson of lessons) {
       const detail = [lesson.className, lesson.teacher].filter(v => v != null && v !== '').join(' · ');
-      const label = String(lesson.subject ?? '') + (detail ? '\n' + detail : '');
-      const parts = splitText(label, 24, 14);
+      const lines = [String(lesson.subject ?? '')];
+      if (detail) lines.push(detail);
+      const location = lesson.location?.trim();
+      if (location) lines.push('장소 · ' + location);
+      const parts = splitText(lines.join('\n'), 24, 14);
       const last = chunks[chunks.length - 1];
       if (last && last.lines + 1 + parts[0].lines <= 14) {
         last.text += '\n\n' + parts[0].text;

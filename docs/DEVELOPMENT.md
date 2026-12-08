@@ -30,7 +30,8 @@ python -m http.server 8000 --bind 127.0.0.1 --directory dist
 | 필드 | 의미 |
 | --- | --- |
 | `classes`, `teachers`, `subjects` | 각 항목은 고유한 문자열 `id`와 `name`을 갖는다. 학급의 `grade`는 선택 항목이며 1~6학년을 지원한다. 교사의 `blocked`와 학급별 `classBlocked[classId]`는 수업 불가 슬롯 목록이다. |
-| `requirements` | 항목 하나에 `id`, `classId`, `teacherId`, `subjectId`, 주당 시수 `hours`를 둔다. 시수는 양의 정수다. 같은 교사 ID로 여러 학년과 과목의 배정을 등록할 수 있다. |
+| `requirements` | 항목 하나에 `id`, `classId`, `teacherId`, `subjectId`, 주당 시수 `hours`와 선택 항목 `roomId`를 둔다. 시수는 양의 정수다. 같은 교사 ID로 여러 학년과 과목의 배정을 등록할 수 있다. |
+| `rooms` | 각 실은 `id`, `name`, 사용 불가 슬롯 `blocked`와 고정 사용 목록 `bookings`를 갖는다. 고정 사용은 사용명 `label`, 슬롯 `slot`과 선택 학급 `classId`를 가지며 같은 시간에 실과 지정 학급을 점유한다. 이전 저장 데이터에는 이 목록이 없을 수 있다. |
 | `periods` | 하루 교시 수를 1~8 중에서 선택한다. 현재 교시 범위를 벗어난 슬롯은 이번 편성 후보에서 제외된다. |
 | `spreadDays` | 켜면 같은 학급·과목의 수업을 하루 한 번까지 배정한다. 담당 교사가 여러 명이어도 같은 학급·과목으로 계산한다. |
 | `timeRules` | 학년·과목별 시간 조건 목록이다. 각 항목에는 `id`, `grade`, `subjectId`, `mode`, `slots`가 필요하다. `minimum` 모드는 최소 시수 `hours`도 받는다. |
@@ -57,13 +58,13 @@ console.log(result.ok ? result.lessons : result.message);
 
 ### 탐색과 실패 진단
 
-`TimetableEngine.validate(model)`은 입력 형태와 ID 참조를 확인해 정상 입력에 `null`을 반환한다. `generate(model)`은 학급·교사 가용 시간과 시수를 먼저 비교하고, 남은 칸이 적은 수업과 최소 시수 조건을 고려해 되돌아가기 탐색을 수행한다. 성공하면 `{ok: true, lessons}`를 반환한다. 각 수업에는 배정 원본의 `requirementId`, 담당 교사·학급·과목 ID와 `slot`이 들어 있다. 같은 교사와 같은 학급은 한 슬롯에 각각 한 번만 등장한다.
+`TimetableEngine.validate(model)`은 입력 형태와 ID 참조를 확인해 정상 입력에 `null`을 반환한다. `generate(model)`은 학급·교사·특별실 가용 시간과 시수를 먼저 비교하고, 남은 칸이 적은 수업과 최소 시수 조건을 고려해 되돌아가기 탐색을 수행한다. 성공하면 `{ok: true, lessons}`를 반환한다. 각 수업에는 배정 원본의 `requirementId`, 담당 교사·학급·과목 ID와 `slot`이 들어 있다. 같은 교사와 같은 학급은 한 슬롯에 각각 한 번만 등장한다.
 
 후보 순서에는 무작위 요소가 있어 동일 입력으로 여러 시간표가 나올 수 있다. 현재 구현은 약 1.4초의 탐색 예산을 최대 세 번의 시도에 나눠 사용한다. 실패하면 `{ok: false, message}`의 안내를 확인한다. 가능 시간이 부족하다고 표시되면 해당 학급과 교사의 불가 시간, 과목의 허용 시간, 요일 분산을 함께 점검한다. 제한 시간 안내가 표시되면 다시 생성해 볼 수 있다. 테스트에서는 배치 순서보다 총시수·중복·시간대 충족 여부를 단언한다.
 
 ## 저장, 조회, 파일 출력
 
-생성기는 `localStorage`의 `sigan.timetable.v1` 키에 `{model, result}`를 저장한다. 복원 시 `validSavedLessons`가 수업 시수와 참조, 교사·학급 중복, 불가 시간, 요일 분산, 학년·과목 시간 조건을 확인한다. 설정을 저장해도 기존 시간표가 유효하면 배치를 유지한다. 다른 포트나 배포 주소로 옮겨 테스트할 때는 해당 주소의 저장 상태에서 시작한다.
+생성기는 `localStorage`의 `sigan.timetable.v1` 키에 `{model, result, showLocations}`를 저장한다. 복원 시 `validSavedLessons`가 수업 시수와 참조, 교사·학급 중복, 불가 시간, 요일 분산, 학년·과목 시간 조건을 확인한다. 설정을 저장해도 기존 시간표가 유효하면 배치를 유지한다. 다른 포트나 배포 주소로 옮겨 테스트할 때는 해당 주소의 저장 상태에서 시작한다.
 
 `app.js`의 `buildTables`가 화면과 내보내기에 사용할 주간표를 만든다. 각 표의 `rows`는 교시 순서이고, 한 행의 `cells`는 월~금 다섯 배열이다. 각 요일 배열에는 동시에 열리는 모든 수업의 `subject`, `teacher`, `className`이 들어간다.
 
@@ -73,7 +74,7 @@ console.log(result.ok ? result.lessons : result.message);
 | 한글 전체 다운로드 | `TimetableHwpx.create({title, tables})`가 편집 가능한 HWPX 표를 만든다. 각 시간표는 새 쪽에서 시작하고 긴 표는 여러 쪽에 이어진다. 표 구조는 ZIP 안의 `Contents/section0.xml`에서 확인할 수 있다. |
 | 엑셀 전체 다운로드 | `TimetableXlsx.create({title, tables})`가 표마다 시트 하나를 만든다. 시트 이름은 금지 문자, 길이, 중복을 처리하고 원래 제목은 시트 안에 적는다. 동시 수업이 많으면 같은 교시의 연속 행으로 표시한다. 시트 순서는 `xl/workbook.xml`, 셀과 문자열은 `xl/worksheets/`와 `xl/sharedStrings.xml`에서 확인한다. |
 
-두 **전체 다운로드**는 등록된 교사와 반을 모두 `buildTables`에 넘긴다. 조회 필터를 바꾼 뒤에도 전체 시간표, 교사별 시간표, 반별 시간표가 등록 순서대로 들어가야 한다. 수업이 없는 교사나 반에도 빈 주간표가 생긴다. 다운로드 버튼은 편성이 성공하고 생성 작업이 끝나면 활성화된다. 각 출력기는 브라우저에서 만든 `Blob`을 반환한다.
+두 **전체 다운로드**는 등록된 교사, 반, 특별실을 모두 `buildTables`에 넘긴다. 조회 필터를 바꾼 뒤에도 전체 시간표, 교사별 시간표, 반별 시간표, 특별실별 시간표가 등록 순서대로 들어가야 한다. 수업이 없는 교사·반·특별실에도 빈 주간표가 생긴다. 다운로드 버튼은 편성이 성공하고 생성 작업이 끝나면 활성화된다. 각 출력기는 브라우저에서 만든 `Blob`을 반환한다.
 
 ## 검증 명령
 

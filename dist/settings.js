@@ -5,6 +5,7 @@
     subjects: { title: '과목 및 수업 배정', singular: '과목', description: '과목마다 수업을 맡을 교사와 학급별 주당 시수를 정하세요.' },
     teachers: { title: '교사 관리', singular: '교사', description: '교사별 담당 학급과 과목, 주당 시수, 수업 불가 시간을 관리하세요.' },
     classes: { title: '학급 관리', singular: '학급', description: '시간표에 포함할 학급과 학급별 수업 불가 시간을 관리하세요.' },
+    rooms: { title: '특별실 관리', singular: '특별실', description: '특별실별 수업 장소, 매주 고정 사용 일정과 사용 불가 시간을 정하세요.' },
     conditions: { title: '배정 조건', description: '하루 교시 수와 수업 분산, 학년·과목별 배정 시간을 정하세요.' }
   };
   const colors = [
@@ -26,9 +27,10 @@
     book: '<path d="M12 6c-2-2-6-2-9-1v14c3-1 7-1 9 1 2-2 6-2 9-1V5c-3-1-7-1-9 1Zm0 0v14"/>',
     users: '<circle cx="9" cy="8" r="3"/><path d="M3 20v-2a6 6 0 0 1 12 0v2m0-15a3 3 0 0 1 0 6m2 3a5 5 0 0 1 4 4v2"/>',
     school: '<path d="M3 20h18M5 20V9l7-5 7 5v11m-9 0v-5h4v5m-6-9h1m6 0h1"/>',
+    room: '<path d="M3 21h18M6 21V4h12v17m-4-8h1"/>',
     sliders: '<path d="M4 7h5m4 0h7M4 17h9m4 0h3"/><circle cx="11" cy="7" r="2"/><circle cx="15" cy="17" r="2"/>'
   };
-  const sectionIcons = { subjects: 'book', teachers: 'users', classes: 'school', conditions: 'sliders' };
+  const sectionIcons = { subjects: 'book', teachers: 'users', classes: 'school', rooms: 'room', conditions: 'sliders' };
   const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
   const icon = name => `<svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${icons[name]}</svg>`;
   const options = (items, value) => items.map(item => `<option value="${escape(item.id)}" ${item.id === value ? 'selected' : ''}>${escape(item.name)}</option>`).join('');
@@ -41,6 +43,7 @@
     if (activeDialog?.open) activeDialog.close();
     const draft = JSON.parse(JSON.stringify(model));
     draft.timeRules ??= [];
+    draft.rooms ??= [];
     const meta = sections[section];
     const items = draft[section] ?? [];
     let selectedId = items.some(item => item.id === focusId) ? focusId : items[0]?.id;
@@ -65,7 +68,7 @@
     const feedback = dialog.querySelector('.tts-feedback');
     const selected = () => items.find(item => item.id === selectedId);
     const related = item => {
-      const field = { subjects: 'subjectId', classes: 'classId', teachers: 'teacherId' }[section];
+      const field = { subjects: 'subjectId', classes: 'classId', teachers: 'teacherId', rooms: 'roomId' }[section];
       return draft.requirements.filter(req => req[field] === item.id);
     };
 
@@ -77,6 +80,14 @@
         <button type="button" class="tts-list-add" data-do="add">${icon('plus')}${meta.singular} 추가</button></div>`;
     }
 
+    function roomOptions(value) {
+      return `<option value="" ${value ? '' : 'selected'}>미지정</option>${options(draft.rooms, value)}`;
+    }
+    function assignRoom(req, id) {
+      if (id) req.roomId = id;
+      else delete req.roomId;
+    }
+
     function assignments(item) {
       const rows = related(item);
       const forTeacher = section === 'teachers';
@@ -86,37 +97,77 @@
       const ready = draft.classes.length > 0 && choices.length > 0;
       const message = ready ? '아직 배정된 수업이 없습니다.' : `수업을 배정하려면 학급과 ${forTeacher ? '과목을' : '교사를'} 먼저 등록하세요.`;
       return `<section class="tts-section"><div class="tts-section-head"><h3>${forTeacher ? '담당 수업' : '수업 배정'}</h3><span class="tts-metadata" data-total>주 ${rows.reduce((sum, req) => sum + Number(req.hours || 0), 0)}시간</span></div>
-        ${rows.length ? `<div class="tts-assign-head"><span>학급</span><span>${label}</span><span>주당 시수</span></div>
+        ${rows.length ? `<div class="tts-assign-head" aria-hidden="true"><span>학급</span><span>${label}</span><span>주당 시수</span><span>특별실</span></div>
           ${rows.map(req => `<div class="tts-assign-row" data-row="${escape(req.id)}">
-            <select data-field="classId" aria-label="배정 학급">${options(draft.classes, req.classId)}</select>
-            <select data-field="${field}" aria-label="${label}">${options(choices, req[field])}</select>
-            <input type="number" data-field="hours" min="1" max="40" step="1" value="${escape(req.hours)}" aria-label="주당 시수">
+            <label class="tts-assign-field"><span>학급</span><select data-field="classId" aria-label="배정 학급">${options(draft.classes, req.classId)}</select></label>
+            <label class="tts-assign-field"><span>${label}</span><select data-field="${field}" aria-label="${label}">${options(choices, req[field])}</select></label>
+            <label class="tts-assign-field"><span>주당 시수</span><input type="number" data-field="hours" min="1" max="40" step="1" value="${escape(req.hours)}" aria-label="주당 시수"></label>
+            <label class="tts-assign-field"><span>특별실</span><select data-field="roomId" aria-label="수업 장소">${roomOptions(req.roomId)}</select></label>
             <button type="button" class="tts-icon-btn tts-remove-row" data-do="remove-row" aria-label="수업 배정 삭제">${icon('trash')}</button>
           </div>`).join('')}` : `<p class="tts-empty">${message}</p>`}
         <button type="button" class="tts-inline-add" data-do="add-row" ${ready ? '' : 'disabled'}>${icon('plus')}수업 배정 추가</button></section>`;
     }
 
+    function roomAssignments(item) {
+      const names = list => new Map(list.map(entry => [entry.id, entry.name]));
+      const classes = names(draft.classes), subjects = names(draft.subjects), teachers = names(draft.teachers), rooms = names(draft.rooms);
+      const label = req => [classes.get(req.classId), subjects.get(req.subjectId), teachers.get(req.teacherId), `주 ${req.hours}차시`].join(' · ');
+      const assigned = related(item);
+      const candidates = draft.requirements.filter(req => req.roomId !== item.id);
+      return `<section class="tts-section"><div class="tts-section-head"><h3>특별실 사용 수업</h3><span class="tts-metadata">주 ${assigned.reduce((sum, req) => sum + req.hours, 0)}차시</span></div>
+        ${assigned.length ? `<ul class="tts-room-lessons">${assigned.map(req => `<li><label>
+            <span>${escape(label(req))}</span>
+            <select data-room-for="${escape(req.id)}" aria-label="${escape(label(req))} 수업 장소">${roomOptions(item.id)}</select>
+          </label></li>`).join('')}</ul>` : '<p class="tts-empty">이 특별실을 사용하는 수업이 없습니다.</p>'}
+        ${candidates.length ? `<div class="tts-room-add"><label class="tts-field"><span>이 특별실에서 진행할 수업</span>
+            <select data-room-candidate><option value="">수업 선택</option>${candidates.map(req => `<option value="${escape(req.id)}">${escape(label(req))} (${escape(rooms.get(req.roomId) || '미지정')})</option>`).join('')}</select>
+          </label><button class="tts-btn" type="button" data-do="assign-room" disabled>장소 지정</button></div>`
+          : !draft.requirements.length ? '<p class="tts-help">전담 교사나 과목에 수업을 먼저 배정하면 사용할 특별실을 지정할 수 있습니다.</p>' : ''}</section>`;
+    }
+
+    function roomBookings(item) {
+      const bookings = item.bookings ?? [];
+      return `<section class="tts-section"><h3>고정 사용</h3>
+        <p class="tts-help">매주 정해진 시간에 특별실을 사용하는 일정을 추가하세요. 학급을 선택하면 그 반의 전담 수업도 같은 시간에 비워 둡니다.</p>
+        ${bookings.map(booking => {
+          const day = Math.floor(booking.slot / 8), period = booking.slot % 8;
+          return `<div class="tts-booking" data-booking="${escape(booking.id)}">
+            <label class="tts-field"><span>사용명</span><input data-booking-field="label" value="${escape(booking.label)}" placeholder="예: 담임 과학" required></label>
+            <label class="tts-field"><span>사용 학급</span><select data-booking-field="classId"><option value="">미지정</option>${options(draft.classes, booking.classId)}</select></label>
+            <label class="tts-field"><span>요일</span><select data-booking-field="day">${days.map((name, d) => `<option value="${d}" ${d === day ? 'selected' : ''}>${name}요일</option>`).join('')}</select></label>
+            <label class="tts-field"><span>교시</span><select data-booking-field="period">${Array.from({length: draft.periods}, (_, p) => `<option value="${p}" ${p === period ? 'selected' : ''}>${p + 1}교시</option>`).join('')}${period >= draft.periods ? `<option value="${period}" selected>${period + 1}교시 (현재 범위 밖)</option>` : ''}</select></label>
+            <button type="button" class="tts-icon-btn tts-remove-row" data-do="remove-booking" aria-label="고정 사용 삭제">${icon('trash')}</button>
+          </div>`;
+        }).join('')}
+        <button type="button" class="tts-inline-add" data-do="add-booking">${icon('plus')}고정 사용 추가</button></section>`;
+    }
+
     function blockedSlots(item) {
-      const blocked = (section === 'teachers' ? item.blocked : draft.classBlocked?.[item.id]) ?? [];
+      const blocked = (section === 'classes' ? draft.classBlocked?.[item.id] : item.blocked) ?? [];
+      const title = section === 'rooms' ? '특별실 사용 불가 시간' : '수업 불가 시간';
+      const stateLabel = section === 'rooms' ? '특별실 사용 불가' : '수업 불가';
       const heading = days.map(day => `<th scope="col">${day}</th>`).join('');
       const rows = Array.from({ length: draft.periods }, (_, period) => `<tr><th scope="row">${period + 1}교시</th>${days.map((day, dayIdx) => {
         const slot = dayIdx * 8 + period;
         const pressed = blocked.includes(slot);
-        return `<td><button type="button" data-do="slot" data-slot="${slot}" aria-label="${day}요일 ${period + 1}교시 수업 불가" aria-pressed="${pressed}"><span aria-hidden="true">${pressed ? '×' : '·'}</span></button></td>`;
+        return `<td><button type="button" data-do="slot" data-slot="${slot}" aria-label="${day}요일 ${period + 1}교시 ${stateLabel}" aria-pressed="${pressed}"><span aria-hidden="true">${pressed ? '×' : '·'}</span></button></td>`;
       }).join('')}</tr>`).join('');
-      return `<section class="tts-section"><h3>수업 불가 시간</h3><p class="tts-help">수업을 비워 둘 교시를 선택하세요.</p>
-        <table class="tts-slots" aria-label="수업 불가 시간 선택"><thead><tr><th scope="col">교시</th>${heading}</tr></thead><tbody>${rows}</tbody></table></section>`;
+      return `<section class="tts-section"><h3>${title}</h3><p class="tts-help">${section === 'rooms' ? '이 특별실을 사용할 수 없는 교시를 선택하세요.' : '수업을 비워 둘 교시를 선택하세요.'}</p>
+        <table class="tts-slots" aria-label="${title} 선택"><thead><tr><th scope="col">교시</th>${heading}</tr></thead><tbody>${rows}</tbody></table></section>`;
     }
 
     function itemDetail(item) {
       if (!item) return `<div class="tts-detail tts-detail-empty"><span class="tts-empty-icon">${icon(sectionIcons[section])}</span><p>등록된 ${meta.singular}${section === 'subjects' ? '이' : section === 'teachers' ? '가' : '이'} 없습니다.</p><button class="tts-btn" data-do="add" type="button">${meta.singular} 추가</button></div>`;
       return `<div class="tts-detail"><div class="tts-detail-head"><h3>${meta.singular} 정보</h3><button type="button" class="tts-delete" data-do="delete">${icon('trash')}삭제</button></div>
-        ${confirmDelete ? `<div class="tts-confirm"><p><strong>${escape(item.name)}</strong> 항목과 연결된 수업 배정 ${related(item).length}건${section === 'subjects' ? ` 및 시간 조건 ${draft.timeRules.filter(rule => rule.subjectId === item.id).length}건` : ''}을 삭제할까요?</p>
+        ${confirmDelete ? `<div class="tts-confirm"><p><strong>${escape(item.name)}</strong> ${section === 'rooms'
+          ? `특별실을 삭제할까요? 연결된 수업 ${related(item).length}건은 장소 미지정으로 바뀝니다.${item.bookings?.length ? ` 이 특별실의 고정 사용 ${item.bookings.length}건도 삭제됩니다.` : ''}`
+          : `항목과 연결된 수업 배정 ${related(item).length}건${section === 'subjects' ? ` 및 시간 조건 ${draft.timeRules.filter(rule => rule.subjectId === item.id).length}건` : ''}을 삭제할까요?`}</p>
           <button type="button" class="tts-btn" data-do="keep">취소</button><button type="button" class="tts-btn tts-danger" data-do="confirm-delete">삭제하기</button></div>` : ''}
         <label class="tts-field"><span>${meta.singular} 이름</span><input data-name type="text" value="${escape(item.name)}" required></label>
         ${section === 'classes' ? `<label class="tts-field tts-grade-field"><span>학년</span><select data-class-grade><option value="" ${item.grade == null ? 'selected' : ''}>${autoGradeLabel(item)}</option>${gradeOptions(item.grade)}</select></label>` : ''}
         ${section === 'subjects' ? `<fieldset class="tts-colors"><legend>과목 색상</legend>${colors.map(([value, label]) => `<button type="button" data-do="color" data-color="${value}" aria-pressed="${item.color === value}" title="${label}" aria-label="${label}">${item.color === value ? icon('check') : ''}</button>`).join('')}</fieldset>` : ''}
-        ${section !== 'classes' ? assignments(item) : ''}
+        ${section === 'rooms' ? roomAssignments(item) + roomBookings(item) : ''}
+        ${section === 'subjects' || section === 'teachers' ? assignments(item) : ''}
         ${section !== 'subjects' ? blockedSlots(item) : ''}</div>`;
     }
 
@@ -257,6 +308,20 @@
           }
         }
       }
+      if (section === 'rooms') {
+        for (const room of items) {
+          for (const booking of room.bookings ?? []) {
+            booking.label = booking.label.trim();
+            if (!booking.label) {
+              select(room.id);
+              feedback.textContent = '고정 사용의 사용명을 입력해 주세요.';
+              const row = Array.from(body.querySelectorAll('[data-booking]')).find(el => el.dataset.booking === booking.id);
+              row?.querySelector('[data-booking-field="label"]')?.focus();
+              return;
+            }
+          }
+        }
+      }
       if (section === 'subjects' || section === 'teachers') {
         const invalid = draft.requirements.find(req => !Number.isInteger(req.hours) || req.hours < 1 || req.hours > 40);
         if (invalid) {
@@ -273,6 +338,7 @@
       }
       const result = { ...draft };
       if (!Object.hasOwn(model, 'timeRules') && !result.timeRules.length) delete result.timeRules;
+      if (!Object.hasOwn(model, 'rooms') && !result.rooms.length) delete result.rooms;
       onSave(result);
       dialog.close();
     }
@@ -288,6 +354,24 @@
       } else if (input.matches('[data-class-grade]')) {
         if (input.value) item.grade = Number(input.value);
         else delete item.grade;
+      } else if (input.matches('[data-room-candidate]')) {
+        body.querySelector('[data-do="assign-room"]').disabled = !input.value;
+      } else if (input.matches('[data-room-for]')) {
+        const req = draft.requirements.find(entry => entry.id === input.dataset.roomFor);
+        assignRoom(req, input.value);
+        render();
+        body.querySelector('[data-room-candidate]')?.focus();
+      } else if (input.matches('[data-booking-field]')) {
+        const booking = item.bookings.find(entry => entry.id === input.closest('[data-booking]').dataset.booking);
+        switch (input.dataset.bookingField) {
+          case 'label': booking.label = input.value; break;
+          case 'day': booking.slot = Number(input.value) * 8 + booking.slot % 8; break;
+          case 'period': booking.slot = Math.floor(booking.slot / 8) * 8 + Number(input.value); break;
+          case 'classId':
+            if (input.value) booking.classId = input.value;
+            else delete booking.classId;
+            break;
+        }
       } else if (input.matches('[data-rule-field]')) {
         const card = input.closest('[data-rule]');
         const rule = draft.timeRules.find(entry => entry.id === card.dataset.rule);
@@ -310,7 +394,8 @@
       } else if (input.matches('[data-field]')) {
         const req = draft.requirements.find(entry => entry.id === input.closest('[data-row]').dataset.row);
         const key = input.dataset.field;
-        req[key] = key === 'hours' ? input.valueAsNumber : input.value;
+        if (key === 'roomId') assignRoom(req, input.value);
+        else req[key] = key === 'hours' ? input.valueAsNumber : input.value;
         const total = related(item).reduce((sum, row) => sum + (Number(row.hours) || 0), 0);
         body.querySelector('[data-total]').textContent = `주 ${total}시간`;
       } else if (input.matches('[data-periods]')) {
@@ -338,12 +423,12 @@
         case 'save': save(); break;
         case 'select': select(button.dataset.id); focusListItem(); break;
         case 'add': {
-          const base = section === 'subjects' ? '새 과목' : section === 'teachers' ? '새 교사' : '새 학급';
+          const base = '새 ' + meta.singular;
           let name = base;
           for (let n = 2; items.some(entry => entry.name === name); n++) name = `${base} ${n}`;
           const added = { id: newId(), name };
           if (section === 'subjects') added.color = colors[items.length % colors.length][0];
-          if (section === 'teachers') added.blocked = [];
+          if (section === 'teachers' || section === 'rooms') added.blocked = [];
           items.push(added);
           select(added.id); focusName();
           break;
@@ -355,10 +440,21 @@
           body.querySelector(confirmDelete ? '[data-do="keep"]' : '[data-do="delete"]')?.focus();
           break;
         case 'confirm-delete': {
-          const removed = new Set(related(item).map(req => req.id));
-          draft.requirements = draft.requirements.filter(req => !removed.has(req.id));
+          if (section === 'rooms') {
+            for (const req of related(item)) assignRoom(req, '');
+          } else {
+            const removed = new Set(related(item).map(req => req.id));
+            draft.requirements = draft.requirements.filter(req => !removed.has(req.id));
+          }
           if (section === 'subjects') draft.timeRules = draft.timeRules.filter(rule => rule.subjectId !== item.id);
-          if (section === 'classes' && draft.classBlocked) delete draft.classBlocked[item.id];
+          if (section === 'classes') {
+            if (draft.classBlocked) delete draft.classBlocked[item.id];
+            for (const room of draft.rooms) {
+              for (const booking of room.bookings ?? []) {
+                if (booking.classId === item.id) delete booking.classId;
+              }
+            }
+          }
           const index = items.indexOf(item);
           items.splice(index, 1);
           select((items[index] ?? items[index - 1])?.id);
@@ -389,9 +485,32 @@
           body.querySelector('[data-do="add-row"]')?.focus();
           break;
         }
+        case 'assign-room': {
+          const choice = body.querySelector('[data-room-candidate]');
+          const req = draft.requirements.find(entry => entry.id === choice.value);
+          if (!req) break;
+          assignRoom(req, item.id);
+          render();
+          Array.from(body.querySelectorAll('[data-room-for]')).find(el => el.dataset.roomFor === req.id)?.focus();
+          break;
+        }
+        case 'add-booking': {
+          const bookings = item.bookings ??= [];
+          const taken = new Set([...(item.blocked ?? []), ...bookings.map(booking => booking.slot)]);
+          const slots = days.flatMap((_, d) => Array.from({ length: draft.periods }, (_, p) => d * 8 + p));
+          bookings.push({ id: newId(), label: '', slot: slots.find(slot => !taken.has(slot)) ?? 0 });
+          render();
+          Array.from(body.querySelectorAll('[data-booking-field="label"]')).at(-1)?.focus();
+          break;
+        }
+        case 'remove-booking':
+          item.bookings = item.bookings.filter(entry => entry.id !== button.closest('[data-booking]').dataset.booking);
+          render();
+          body.querySelector('[data-do="add-booking"]').focus();
+          break;
         case 'slot': {
           const slot = Number(button.dataset.slot);
-          const blocked = section === 'teachers' ? (item.blocked ??= []) : ((draft.classBlocked ??= {})[item.id] ??= []);
+          const blocked = section === 'classes' ? ((draft.classBlocked ??= {})[item.id] ??= []) : (item.blocked ??= []);
           const idx = blocked.indexOf(slot);
           if (idx >= 0) blocked.splice(idx, 1);
           else blocked.push(slot);

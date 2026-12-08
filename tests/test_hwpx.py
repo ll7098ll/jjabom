@@ -31,10 +31,12 @@ class HwpxTimetableTest(unittest.TestCase):
     def test_collection_keeps_order_and_starts_each_timetable_on_a_new_page(self):
         days = ["월요일", "화요일", "수요일", "목요일", "금요일"]
         lesson = {"subject": "영어 & 표현", "teacher": "김서연", "className": "3학년 1반"}
-        titles = ["전체 시간표", "전담교사별 시간표 · 김서연", "반별 시간표 · 3학년 1반", "반별 시간표 · 빈 반"]
+        titles = ["전체 시간표", "전담교사별 시간표 · 김서연", "반별 시간표 · 3학년 1반", "반별 시간표 · 빈 반",
+                  "특별실별 시간표 · 영어실", "특별실별 시간표 · 빈 특별실"]
+        empty_titles = {"반별 시간표 · 빈 반", "특별실별 시간표 · 빈 특별실"}
         tables = [
             {"title": title, "days": days, "rows": [
-                {"period": "1교시", "cells": [[lesson] if title != titles[-1] else [], [], [], [], []]}
+                {"period": "1교시", "cells": [[lesson] if title not in empty_titles else [], [], [], [], []]}
             ]}
             for title in titles
         ]
@@ -45,14 +47,29 @@ class HwpxTimetableTest(unittest.TestCase):
                 for p in section.findall("hp:p", HP)
                 if p.findtext("hp:run/hp:t", namespaces=HP) in titles
             ]
-            self.assertEqual(headings, list(zip(titles, ["0", "1", "1", "1"])))
+            self.assertEqual(headings, [(title, "0" if i == 0 else "1") for i, title in enumerate(titles)])
             grids = section.findall(".//hp:tbl", HP)
             self.assertEqual(len(grids), len(titles))
             self.assertEqual(len({grid.get("id") for grid in grids}), len(titles))
             for i, grid in enumerate(grids):
                 text = "".join(grid.itertext())
-                self.assertEqual(text.count(lesson["subject"]), int(i < len(grids) - 1))
+                self.assertEqual(text.count(lesson["subject"]), int(titles[i] not in empty_titles))
                 self.assertEqual(len(grid.findall("hp:tr/hp:tc", HP)), 12)
+
+    def test_optional_location_stays_with_its_lesson_in_table_and_preview(self):
+        lessons = [
+            {"subject": "과학", "teacher": "김가람", "className": "3학년 1반", "location": "실험 & 탐구실"},
+            {"subject": "음악", "teacher": "안다온", "className": "4학년 2반"},
+        ]
+        view = {"title": "전체 시간표", "days": ["월", "화", "수", "목", "금"],
+                "rows": [{"period": "1교시", "cells": [[], [], lessons, [], []]}]}
+        with export_hwpx(view) as archive:
+            section = ET.fromstring(archive.read("Contents/section0.xml"))
+            cell = section.findall(".//hp:tbl/hp:tr", HP)[1].findall("hp:tc", HP)[3]
+            self.assertEqual([t.text for t in cell.findall(".//hp:t", HP)], [
+                "과학", "김가람 · 3학년 1반", "장소 · 실험 & 탐구실", "음악", "안다온 · 4학년 2반"])
+            self.assertIn("과학 김가람 3학년 1반 장소 · 실험 & 탐구실 / 음악 안다온 4학년 2반",
+                          archive.read("Preview/PrvText.txt").decode("utf-8"))
 
     def test_editable_week_grid_with_simultaneous_lessons(self):
         days = ["월요일", "화요일", "수요일", "목요일", "금요일"]

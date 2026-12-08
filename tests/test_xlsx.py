@@ -79,6 +79,23 @@ def read_workbook(archive):
 
 
 class XlsxTimetableTest(unittest.TestCase):
+    def test_room_sheets_and_optional_locations(self):
+        booked = {"subject": "과학", "className": "3학년 1반", "teacher": "김가람", "location": "실험 & 탐구실"}
+        regular = {"subject": "음악", "className": "4학년 2반", "teacher": "안다온"}
+        sheets_in = [
+            table("전체 시간표", [booked, regular]),
+            table("교사 · 김가람", [booked]),
+            table("반 · 3학년 1반", [booked]),
+            table("특별실 · 실험 & 탐구실", [booked]),
+            table("특별실 · 빈 특별실"),
+        ]
+        booked_text = "과학\n3학년 1반 · 김가람\n장소 · 실험 & 탐구실"
+        with export_xlsx(sheets_in) as archive:
+            sheets = read_workbook(archive)
+            self.assertEqual([name for name, _, _ in sheets], [t["sheetName"] for t in sheets_in])
+            self.assertEqual([cells["F4"] for _, cells, _ in sheets], [
+                booked_text + "\n\n음악\n4학년 2반 · 안다온", booked_text, booked_text, booked_text, ""])
+
     def test_selected_tables_keep_order_and_empty_grids(self):
         lesson = {"subject": "=1+1", "teacher": "김 & <교사>🏫", "className": "문자 _x0041_"}
         tables = [table("교사 · 김", [lesson]), table("교사 · 빈 교사"), table("반 · 빈 반")]

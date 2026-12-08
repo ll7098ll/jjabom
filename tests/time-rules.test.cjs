@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('../dist/engine.js');
 
-const { generate, fitsTimeRules } = globalThis.TimetableEngine;
+const { defaultModel, generate, validate, fitsTimeRules, fitsRoomRules } = globalThis.TimetableEngine;
 const req = (id, classId, teacherId, subjectId) => ({ id, classId, teacherId, subjectId, hours: 1 });
 const rule = (id, mode, slots, hours) => ({ id, grade: 3, subjectId: 'english', mode, slots, hours });
 
@@ -55,4 +55,112 @@ test('한 교사가 한 칸에서 두 반을 동시에 맡아야 하는 조건�
   m.requirements = [m.requirements[0], m.requirements[2]];
   m.timeRules = [rule('fixed', 'only', [0])];
   assert.equal(generate(m).ok, false);
+});
+
+function sameTimeModel() {
+  const m = model();
+  m.requirements = [req('a1', 'a', 't1', 'english'), req('b1', 'b', 't2', 'english')];
+  m.timeRules = [rule('fixed', 'only', [0])];
+  return m;
+}
+
+test('이전 모델과 특별실 미지정 수업은 같은 교시에 서로 다른 반과 교사를 배정할 수 있다', () => {
+  const m = sameTimeModel();
+  const legacy = generate(m);
+  assert.equal(legacy.ok, true, legacy.message);
+  assert.equal(fitsRoomRules(m, legacy.lessons), true);
+  m.rooms = [{ id: 'lab', name: '과학실' }];
+  m.requirements[0].roomId = '  ';
+  assert.equal(fitsRoomRules(m, legacy.lessons), true);
+  m.requirements[1].roomId = 'missing';
+  assert.match(validate(m), /특별실/);
+  assert.equal(fitsRoomRules(m, legacy.lessons), false);
+  const sample = defaultModel();
+  assert.ok(sample.requirements.some(r => r.subjectId === 'science' && r.roomId));
+  assert.ok(sample.requirements.some(r => r.subjectId === 'music' && r.roomId));
+  assert.equal(generate(sample).ok, true);
+});
+
+test('다른 교사·학급도 같은 실을 함께 쓸 수 없고, 사용 불가 시간을 제외한 서로 다른 칸을 사용한다', () => {
+  const m = sameTimeModel();
+  m.rooms = [{ id: 'lab', name: '과학실', blocked: [1] }];
+  for (const r of m.requirements) r.roomId = 'lab';
+  const conflict = generate(m);
+  assert.equal(conflict.ok, false);
+  assert.match(conflict.message, /과학실/);
+  m.timeRules = [rule('window', 'only', [0, 1, 8]), rule('minimum', 'minimum', [0, 8], 1)];
+  const result = generate(m);
+  assert.equal(result.ok, true, result.message);
+  assert.deepEqual(result.lessons.map(l => l.slot).sort((a, b) => a - b), [0, 8]);
+  assert.equal(fitsRoomRules(m, result.lessons), true);
+  assert.equal(result.lessons.some(l => 'roomId' in l), false);
+});
+
+test('시간표 복원은 현재 수업의 방 지정을 따르며 방 재지정·불가 시간·고정 사용 충돌을 감지한다', () => {
+  const m = sameTimeModel();
+  m.rooms = [{ id: 'lab', name: '과학실' }, { id: 'music', name: '음악실' }];
+  m.requirements[0].roomId = 'lab';
+  m.requirements[1].roomId = 'music';
+  const result = generate(m);
+  assert.equal(result.ok, true, result.message);
+  const saved = result.lessons.map(l => ({ ...l, roomId: 'old-room' }));
+  assert.equal(fitsRoomRules(m, saved), true);
+  m.requirements[1].roomId = 'lab';
+  assert.equal(fitsRoomRules(m, saved), false);
+  m.requirements[1].roomId = '';
+  assert.equal(fitsRoomRules(m, saved), true);
+  m.rooms[0].blocked = [0];
+  assert.equal(fitsRoomRules(m, saved), false);
+  m.rooms[0].blocked = [];
+  m.rooms[1].bookings = [{ id: 'club', slot: 0, classId: 'a', label: '학급 합주' }];
+  assert.equal(fitsRoomRules(m, saved), false);
+  assert.equal(generate(m).ok, false);
+  delete m.rooms[1].bookings[0].classId;
+  assert.equal(fitsRoomRules(m, saved), true);
+  m.requirements[0].roomId = 'music';
+  assert.equal(fitsRoomRules(m, saved), false);
+  assert.equal(generate(m).ok, false);
+});
+
+test('서로 다른 특별실을 지정해도 같은 교사나 같은 학급은 한 교시에 한 수업만 배정한다', () => {
+  const m = sameTimeModel();
+  m.rooms = [{ id: 'lab', name: '과학실' }, { id: 'music', name: '음악실' }];
+  m.requirements[0].roomId = 'lab';
+  m.requirements[1].roomId = 'music';
+  m.requirements[1].teacherId = 't1';
+  assert.equal(generate(m).ok, false);
+  m.requirements[1].teacherId = 't2';
+  m.requirements[1].classId = 'a';
+  assert.equal(generate(m).ok, false);
+});
+
+test('고정 사용은 특별실과 선택 학급만 점유하고, 전담 수업이 없어도 실 시간표를 열 수 있다', () => {
+  const m = sameTimeModel();
+  m.rooms = [{ id: 'music', name: '음악실', bookings: [{ id: 'club', slot: 0, classId: 'c', label: '합주' }] }];
+  assert.equal(generate(m).ok, true);
+  m.requirements = [];
+  assert.deepEqual(generate(m), { ok: true, lessons: [] });
+  assert.equal(fitsRoomRules(m, []), true);
+  m.rooms[0].bookings = [];
+  assert.deepEqual(generate(m), { ok: true, lessons: [] });
+  m.rooms = [];
+  assert.equal(generate(m).ok, false);
+});
+
+test('고정 사용의 실·학급 충돌과 범위를 벗어난 교시는 입력 단계에서 안내한다', () => {
+  const booking = { id: 'b1', slot: 0, label: '합주', classId: 'a' };
+  const cases = [
+    [[{ id: 'r1', name: '음악실', blocked: [0], bookings: [booking] }], {}, /음악실.*사용 불가 시간/],
+    [[{ id: 'r1', name: '음악실', bookings: [booking, { ...booking, id: 'b2' }] }], {}, /음악실.*다른 고정 사용/],
+    [[{ id: 'r1', name: '음악실', bookings: [booking] }, { id: 'r2', name: '과학실', bookings: [booking] }], {}, /3학년 1반.*다른 특별실 고정 사용/],
+    [[{ id: 'r1', name: '음악실', bookings: [booking] }], { a: [0] }, /3학년 1반.*수업 불가 시간/],
+    [[{ id: 'r1', name: '음악실', bookings: [{ ...booking, slot: 2 }] }], {}, /교시/],
+    [[{ id: 'r1', name: '음악실', bookings: [{ ...booking, classId: 'unknown' }] }], {}, /등록된 학급/]
+  ];
+  for (const [rooms, classBlocked, message] of cases) {
+    const m = { ...model(), rooms, classBlocked, requirements: [] };
+    assert.match(validate(m), message);
+    assert.equal(generate(m).ok, false);
+    assert.equal(fitsRoomRules(m, []), false);
+  }
 });

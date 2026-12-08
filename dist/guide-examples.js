@@ -45,14 +45,14 @@
   const exportsExample = paper('시간표 파일', `
     <div class="ge-file">
       <span class="ge-file-icon ge-han" aria-hidden="true">한</span>
-      <div><strong>전담시간표 모음.hwpx</strong><p>전체·교사별·반별 표</p></div>
+      <div><strong>전담시간표 모음.hwpx</strong><p>전체·교사별·반별·특별실별 표</p></div>
     </div>
     <div class="ge-file">
       <span class="ge-file-icon ge-excel" aria-hidden="true">X</span>
       <div><strong>전담시간표 모음.xlsx</strong><p>시간표별 워크시트</p></div>
     </div>
     <ul class="ge-sheets" aria-label="엑셀 시트 이름 예시">
-      <li>전체 시간표</li><li>교사 · 김서연</li><li>반 · 3학년 1반</li>
+      <li>전체 시간표</li><li>교사 · 김서연</li><li>반 · 3학년 1반</li><li>특별실 · 음악실</li>
     </ul>`);
 
   const examples = { register, assign, rules, export: exportsExample };

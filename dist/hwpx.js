@@ -89,6 +89,11 @@
       '<hp:cellMargin left="420" right="420" top="240" bottom="240"/></hp:tc>';
   }
 
+  function locationLabel(lesson) {
+    const location = lesson.location?.trim();
+    return location ? '장소 · ' + location : '';
+  }
+
   function timetable({ days, rows }, index) {
     const head = ['교시', ...days].map((label, col) => cell(0, col, paragraph(textRun(label, 3), 1))).join('');
     const body = rows.map((row, index) => {
@@ -96,8 +101,10 @@
       const cells = row.cells.map((lessons, day) => {
         const paragraphs = lessons.map((lesson, i) => {
           const subject = paragraph(textRun(lesson.subject, 4));
-          const details = paragraph(textRun([lesson.teacher, lesson.className].filter(Boolean).join(' · '), 2), i < lessons.length - 1 ? 2 : 0);
-          return subject + details;
+          const location = locationLabel(lesson);
+          const endStyle = i < lessons.length - 1 ? 2 : 0;
+          const details = paragraph(textRun([lesson.teacher, lesson.className].filter(Boolean).join(' · '), 2), location ? 0 : endStyle);
+          return subject + details + (location ? paragraph(textRun(location, 2), endStyle) : '');
         }).join('') || paragraph(textRun(''));
         return cell(index + 1, day + 1, paragraphs);
       });
@@ -133,8 +140,14 @@
     const parts = [['Contents/header.xml', 'HeaderFile'], ['Contents/section0.xml', 'SectionFile']].map(([path, type]) =>
       '<rdf:Description rdf:about=""><pkg:hasPart rdf:resource="' + path + '"/></rdf:Description>' +
       '<rdf:Description rdf:about="' + path + '"><rdf:type rdf:resource="' + rdf + type + '"/></rdf:Description>').join('');
+    const previewLesson = lesson => {
+      const parts = [lesson.subject, lesson.teacher, lesson.className];
+      const location = locationLabel(lesson);
+      if (location) parts.push(location);
+      return parts.join(' ');
+    };
     const previews = tables.map(table => [table.title, table.subtitle, ['교시', ...table.days].join('\t'), ...table.rows.map(row =>
-      [row.period, ...row.cells.map(lessons => lessons.map(l => [l.subject, l.teacher, l.className].join(' ')).join(' / '))].join('\t'))].filter(Boolean).join('\r\n'));
+      [row.period, ...row.cells.map(lessons => lessons.map(previewLesson).join(' / '))].join('\t'))].filter(Boolean).join('\r\n'));
     if (title !== tables[0].title) previews.unshift(title);
     const preview = previews.join('\r\n\r\n');
     return [

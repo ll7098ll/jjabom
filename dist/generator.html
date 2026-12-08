@@ -27,6 +27,7 @@
       <button class="nav-link" data-settings="subjects"><i data-icon="books"></i>과목 및 시수</button>
       <button class="nav-link" data-settings="teachers"><i data-icon="people"></i>전담 교사</button>
       <button class="nav-link" data-settings="classes"><i data-icon="school"></i>학급 관리</button>
+      <button class="nav-link" data-settings="rooms"><i data-icon="room"></i>특별실 관리</button>
       <button class="nav-link" data-settings="conditions"><i data-icon="sliders"></i>배정 조건</button>
     </nav>
     <div class="side-courses">
@@ -39,8 +40,8 @@
   <div class="main-shell">
     <header class="topbar">
       <div class="breadcrumb"><button id="open-menu" class="icon-btn" aria-label="메뉴 열기" aria-expanded="false" aria-controls="sidebar"><i data-icon="menu"></i></button><a class="home-link" href="index.html" aria-label="시간표 공방 홈"><i data-icon="home"></i><span>홈</span></a><i data-icon="chevron" class="breadcrumb-sep"></i><strong>주간 시간표</strong></div>
-      <div class="output-actions"><button id="download-hwpx" class="print-btn download-btn" type="button" title="전체 시간표와 모든 전담교사별·반별 시간표를 한글 파일 하나로 다운로드" disabled><i data-icon="download"></i><span>한글 전체 다운로드</span></button>
-        <button id="download-xlsx" class="print-btn download-btn" type="button" title="전체 시간표와 모든 전담교사별·반별 시간표를 엑셀 파일 하나로 다운로드" disabled><i data-icon="download"></i><span>엑셀 전체 다운로드</span></button>
+      <div class="output-actions"><button id="download-hwpx" class="print-btn download-btn" type="button" title="전체·전담교사별·반별·특별실별 시간표를 한글 파일 하나로 다운로드" disabled><i data-icon="download"></i><span>한글 전체 다운로드</span></button>
+        <button id="download-xlsx" class="print-btn download-btn" type="button" title="전체·전담교사별·반별·특별실별 시간표를 엑셀 파일 하나로 다운로드" disabled><i data-icon="download"></i><span>엑셀 전체 다운로드</span></button>
         <button id="print" class="print-btn" type="button"><i data-icon="printer"></i>인쇄</button></div>
     </header>
     <main id="content" tabindex="-1">
@@ -61,11 +62,14 @@
           <button type="button" data-view="all" aria-pressed="true">전체 시간표</button>
           <button type="button" data-view="teacher" aria-pressed="false">전담교사별 시간표</button>
           <button type="button" data-view="class" aria-pressed="false">반별 시간표</button>
+          <button type="button" data-view="room" aria-pressed="false">특별실별 시간표</button>
         </div>
         <div class="board-toolbar"><div class="board-heading"><span class="heading-icon"><i data-icon="week"></i></span><h2 id="board-title">전체 시간표</h2></div>
           <div class="filters">
             <label class="select-wrap" id="teacher-picker" hidden><i data-icon="person"></i><select id="teacher-filter" aria-label="전담 교사 선택"></select><i data-icon="down"></i></label>
             <label class="select-wrap" id="class-picker" hidden><i data-icon="school"></i><select id="class-filter" aria-label="학급 선택"></select><i data-icon="down"></i></label>
+            <label class="select-wrap" id="room-picker" hidden><i data-icon="room"></i><select id="room-filter" aria-label="특별실 선택"></select><i data-icon="down"></i></label>
+            <label class="location-option" title="시간표·인쇄물·다운로드 파일의 각 수업에 지정한 특별실 이름을 표시합니다."><input type="checkbox" id="show-locations" checked>수업 장소 표시</label>
           </div>
         </div>
         <div id="filter-info" aria-live="polite"></div>

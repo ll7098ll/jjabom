@@ -80,9 +80,19 @@ body:has(.tts-dialog[open]) { overflow: hidden; }
 .tts-colors button svg { width: 14px; height: 14px; stroke-width: 3; }
 .tts-section { margin-top: 21px; padding-top: 18px; border-top: 1px solid var(--tts-border); }
 .tts-metadata { font-size: .82rem; color: var(--tts-brand); font-weight: 650; }
-.tts-assign-head, .tts-assign-row { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 66px 33px; gap: 7px; align-items: center; }
+.tts-assign-head, .tts-assign-row { display: grid; grid-template-columns: minmax(0,1.15fr) minmax(0,1fr) 65px minmax(0,1fr) 33px; gap: 7px; align-items: center; }
+.tts-assign-field { display: block; min-width: 0; }
+.tts-assign-field > span { display: none; }
 .tts-assign-head { color: var(--tts-muted); font-size: .82rem; margin-bottom: 5px; }
 .tts-assign-row + .tts-assign-row { margin-top: 7px; }
+.tts-room-lessons { display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; }
+.tts-room-lessons label { display: grid; grid-template-columns: minmax(0,1fr) minmax(105px,.52fr); align-items: center; gap: 10px; padding: 4px 0; font-size: .89rem; overflow-wrap: anywhere; }
+.tts-room-add { display: grid; grid-template-columns: minmax(0,1fr) auto; gap: 8px; align-items: end; margin-top: 12px; }
+.tts-room-add .tts-btn { min-height: 40px; }
+.tts-room-add .tts-field, .tts-booking .tts-field { min-width: 0; }
+.tts-booking { display: grid; grid-template-columns: minmax(0,1.25fr) minmax(0,1fr) 32px; gap: 7px 9px; align-items: end; margin-top: 10px; padding: 10px; border: 1px solid var(--tts-border); border-radius: 8px; }
+.tts-booking .tts-field { font-size: .83rem; gap: 3px; }
+.tts-booking > button { grid-area: 1 / 3 / 3 / 4; align-self: center; }
 .tts-dialog .tts-inline-add { border-radius: 6px; margin-top: 10px; padding: 6px 4px; font-weight: 650; color: var(--tts-brand); }
 .tts-dialog .tts-empty { font-size: .89rem; padding: 13px; border-radius: 8px; background: #f7f7fb; color: var(--tts-muted); }
 .tts-detail-empty { display: flex; flex-direction: column; justify-content: center; align-items: center; gap: 11px; text-align: center; color: var(--tts-muted); }
@@ -157,7 +167,12 @@ body:has(.tts-dialog[open]) { overflow: hidden; }
   .tts-rule-grid .tts-slots { border-spacing: 2px; }
   .tts-footer { padding: 11px 14px; }
   .tts-feedback:not(:empty) { flex: 1 0 100%; }
-  .tts-assign-head, .tts-assign-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 49px 27px; gap: 5px; }
-  .tts-dialog .tts-remove-row { width: 27px; }
-  .tts-dialog .tts-assign-row input, .tts-dialog .tts-assign-row select { font-size: .85rem; padding-left: 6px; }
+  .tts-room-lessons label { grid-template-columns: minmax(0,1fr); gap: 3px; }
+  .tts-dialog .tts-remove-row { width: 30px; }
+}
+@media (max-width: 760px) {
+  .tts-assign-head { display: none; }
+  .tts-assign-row { grid-template-columns: minmax(0,1fr) minmax(0,1fr) 30px; gap: 7px; border: 1px solid var(--tts-border); border-radius: 8px; padding: 8px; }
+  .tts-assign-row > button { grid-area: 1 / 3 / 3 / 4; align-self: center; }
+  .tts-assign-field > span { display: block; margin-bottom: 3px; color: var(--tts-muted); font-size: .81rem; }
 }

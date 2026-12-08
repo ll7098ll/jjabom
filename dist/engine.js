@@ -24,12 +24,17 @@
       { id: 'music', name: '음악', color: 'purple' },
       { id: 'pe', name: '체육', color: 'amber' }
     ];
+    const rooms = [
+      { id: 'science-lab', name: '과학실', blocked: [] },
+      { id: 'music-room', name: '음악실', blocked: [] }
+    ];
+    const subjectRooms = { science: 'science-lab', music: 'music-room' };
     const requirements = classes.flatMap((cls, classIndex) => subjects.map((subject, index) => ({
       id: cls.id + '-' + subject.id,
       classId: cls.id, teacherId: teachers[(index + (classIndex < 2 ? 0 : 2)) % teachers.length].id,
-      subjectId: subject.id, hours: 2
+      subjectId: subject.id, hours: 2, roomId: subjectRooms[subject.id] || ''
     })));
-    return { classes, teachers, subjects, requirements, periods: 6, classBlocked: {}, spreadDays: true };
+    return { classes, teachers, subjects, rooms, requirements, periods: 6, classBlocked: {}, spreadDays: true };
   }
 
   function validGrade(grade) {
@@ -48,17 +53,18 @@
       Number.isInteger(slot) && slot >= 0 && slot < SLOT_COUNT);
   }
 
-  function validate(model) {
+  function validateFields(model) {
     if (!model || !Number.isInteger(model.periods) || model.periods < 1 || model.periods > PERIODS) {
       return '하루 교시 수를 1부터 8까지의 정수로 설정해 주세요.';
     }
     if (typeof model.spreadDays !== 'boolean') return '과목별 요일 분산 조건을 확인해 주세요.';
     const ids = {};
-    const labels = { classes: '학급', teachers: '교사', subjects: '과목', requirements: '수업' };
+    const labels = { classes: '학급', teachers: '교사', subjects: '과목', rooms: '특별실', requirements: '수업' };
     for (const [key, label] of Object.entries(labels)) {
-      if (!Array.isArray(model[key])) return label + ' 목록을 확인해 주세요.';
+      const items = key === 'rooms' && model.rooms === undefined ? [] : model[key];
+      if (!Array.isArray(items)) return label + ' 목록을 확인해 주세요.';
       const seen = new Set();
-      for (const item of model[key]) {
+      for (const item of items) {
         if (!item || typeof item.id !== 'string' || !item.id.trim() || seen.has(item.id)) {
           return label + ' 목록에 누락되거나 중복된 식별자가 있습니다.';
         }
@@ -74,6 +80,11 @@
         return teacher.name + ' 선생님의 수업 불가 시간을 확인해 주세요.';
       }
     }
+    for (const room of model.rooms || []) {
+      if (room.blocked !== undefined && !validSlots(room.blocked)) {
+        return room.name + '의 사용 불가 시간을 확인해 주세요.';
+      }
+    }
     if (model.classBlocked !== undefined &&
         (!model.classBlocked || typeof model.classBlocked !== 'object' || Array.isArray(model.classBlocked))) {
       return '학급별 수업 불가 시간을 확인해 주세요.';
@@ -84,6 +95,9 @@
     for (const req of model.requirements) {
       if (!ids.classes.has(req.classId) || !ids.teachers.has(req.teacherId) || !ids.subjects.has(req.subjectId)) {
         return '각 수업에 등록된 학급, 교사, 과목을 선택해 주세요.';
+      }
+      if (req.roomId != null && (typeof req.roomId !== 'string' || (req.roomId.trim() && !ids.rooms.has(req.roomId)))) {
+        return '수업에 사용할 특별실을 등록된 목록에서 선택해 주세요.';
       }
       if (!Number.isSafeInteger(req.hours) || req.hours < 1) return '주당 수업 시수는 1 이상의 정수여야 합니다.';
     }
@@ -105,6 +119,59 @@
       }
     }
     return null;
+  }
+
+  function roomCalendar(model) {
+    const classNames = new Map(model.classes.map(cls => [cls.id, cls.name]));
+    const classBlocks = new Map(Object.entries(model.classBlocked || {}));
+    const classBusy = new Map(model.classes.map(cls => [cls.id, new Set(classBlocks.get(cls.id))]));
+    const bookedClasses = new Set();
+    const roomBusy = new Map();
+    for (const room of model.rooms || []) {
+      const occupied = new Set(room.blocked);
+      roomBusy.set(room.id, occupied);
+      if (room.bookings !== undefined && !Array.isArray(room.bookings)) {
+        return { message: room.name + '의 고정 사용 목록을 확인해 주세요.' };
+      }
+      const ids = new Set();
+      for (const booking of room.bookings || []) {
+        if (!booking || typeof booking.id !== 'string' || !booking.id.trim() || ids.has(booking.id)) {
+          return { message: room.name + ' 고정 사용에 누락되거나 중복된 식별자가 있습니다.' };
+        }
+        ids.add(booking.id);
+        if (typeof booking.label !== 'string' || !booking.label.trim()) {
+          return { message: room.name + '의 고정 사용 이름을 입력해 주세요.' };
+        }
+        const { slot, classId } = booking;
+        const label = room.name + '의 고정 사용 ‘' + booking.label + '’';
+        if (!Number.isInteger(slot) || slot < 0 || slot >= SLOT_COUNT || slot % PERIODS >= model.periods) {
+          return { message: label + '의 요일과 교시를 현재 설정(1~' + model.periods + '교시)에 맞게 선택해 주세요.' };
+        }
+        if (classId != null && (typeof classId !== 'string' || (classId.trim() && !classNames.has(classId)))) {
+          return { message: label + '에 등록된 학급을 선택해 주세요.' };
+        }
+        const when = DAYS[Math.floor(slot / PERIODS)] + '요일 ' + (slot % PERIODS + 1) + '교시';
+        if (occupied.has(slot)) {
+          const conflict = room.blocked?.includes(slot) ? '사용 불가 시간' : '다른 고정 사용';
+          return { message: label + '이 ' + when + '의 ' + conflict + '과 겹칩니다.' };
+        }
+        occupied.add(slot);
+        const classSlots = classBusy.get(classId);
+        if (classSlots) {
+          if (classSlots.has(slot)) {
+            const conflict = classBlocks.get(classId)?.includes(slot) ? '수업 불가 시간' : '다른 특별실 고정 사용';
+            return { message: label + '이 ' + when + '에 ' + classNames.get(classId) + '의 ' + conflict + '과 겹칩니다.' };
+          }
+          classSlots.add(slot);
+          bookedClasses.add(classId);
+        }
+      }
+    }
+    return { classBusy, roomBusy, bookedClasses };
+  }
+
+  function validate(model) {
+    return validateFields(model) || roomCalendar(model).message || null;
   }
 
   function pairKey(classId, subjectId) {
@@ -145,6 +212,23 @@
     return [...pairs.values()].every(pair => pair.minima.every(minimum => minimum.count >= minimum.hours));
   }
 
+  function fitsRoomRules(model, lessons) {
+    if (validateFields(model) || !Array.isArray(lessons)) return false;
+    const calendar = roomCalendar(model);
+    if (calendar.message) return false;
+    const requirements = new Map(model.requirements.map(req => [req.id, req]));
+    for (const lesson of lessons) {
+      const req = requirements.get(lesson?.requirementId);
+      if (!req || !Number.isInteger(lesson.slot) || lesson.slot < 0 ||
+          lesson.slot >= SLOT_COUNT || lesson.slot % PERIODS >= model.periods) return false;
+      if (calendar.classBusy.get(req.classId).has(lesson.slot)) return false;
+      const slots = calendar.roomBusy.get(req.roomId);
+      if (slots?.has(lesson.slot)) return false;
+      slots?.add(lesson.slot);
+    }
+    return true;
+  }
+
   function resource(item, blocked) {
     const busy = new Uint8Array(SLOT_COUNT);
     for (const slot of blocked || []) busy[slot] = 1;
@@ -154,21 +238,25 @@
     };
   }
 
-  function prepare(model) {
+  function prepare(model, calendar) {
     const slots = [];
     for (let day = 0; day < DAYS.length; day++) {
       for (let period = 0; period < model.periods; period++) slots.push(day * PERIODS + period);
     }
-    const classBlocks = new Map(Object.entries(model.classBlocked || {}));
-    const classes = new Map(model.classes.map(cls => [cls.id, resource(cls, classBlocks.get(cls.id))]));
+    const classes = new Map(model.classes.map(cls => [cls.id, resource(cls, calendar.classBusy.get(cls.id))]));
     const grades = new Map(model.classes.map(cls => [cls.id, gradeOf(cls)]));
     const teachers = new Map(model.teachers.map(t => [t.id, resource(t, t.blocked)]));
+    const rooms = new Map((model.rooms || []).map(room => [
+      room.id, { ...resource(room, calendar.roomBusy.get(room.id)), available: new Set() }
+    ]));
     const subjects = new Map(model.subjects.map(s => [s.id, s.name]));
     const pairs = new Map();
     const groups = [];
     for (const req of model.requirements) {
       const cls = classes.get(req.classId);
       const teacher = teachers.get(req.teacherId);
+      const room = rooms.get(req.roomId);
+      const participants = room ? [cls, teacher, room] : [cls, teacher];
       const label = cls.name + ' ' + subjects.get(req.subjectId);
       const key = pairKey(req.classId, req.subjectId);
       if (!pairs.has(key)) {
@@ -176,10 +264,19 @@
         pairs.set(key, { ...rules, label, hours: 0, days: 0, remaining: 0, groups: [], daily: new Uint8Array(DAYS.length) });
       }
       const pair = pairs.get(key);
-      const available = slots.filter(s => !cls.busy[s] && !teacher.busy[s] && pair.only.every(allowed => allowed.has(s)));
+      const available = slots.filter(s => participants.every(item => !item.busy[s]) && pair.only.every(allowed => allowed.has(s)));
       const days = available.reduce((mask, s) => mask | (1 << (s >> 3)), 0);
       const capacity = model.spreadDays ? dayCounts[days] : available.length;
       if (req.hours > capacity) {
+        if (room || calendar.bookedClasses.has(req.classId)) {
+          const factors = [teacher.name + ' 선생님·학급 가능 시간'];
+          if (room) factors.push('특별실 ' + room.name + '의 사용 가능 시간');
+          if (calendar.bookedClasses.has(req.classId)) factors.push('학급의 특별실 고정 사용');
+          if (pair.only.length) factors.push('학년·과목별 지정 시간');
+          if (model.spreadDays) factors.push('요일 분산');
+          return { message: label + ' 수업은 주 ' + req.hours + '시간이 필요합니다. 적용 조건(' + factors.join(', ') +
+            ')에 따라 최대 ' + capacity + '시간까지 배정할 수 있습니다.' };
+        }
         if (pair.only.length) {
           return { message: label + ' 수업은 주 ' + req.hours + '시간이 필요합니다. 학년·과목별 지정 시간과 ' +
             teacher.name + ' 선생님·학급의 가능 시간' + (model.spreadDays ? ', 요일 분산 조건' : '') +
@@ -188,14 +285,22 @@
         return { message: label + ' 수업은 주 ' + req.hours + '시간이 필요하지만 ' +
           teacher.name + ' 선생님과 함께 배정할 수 있는 시간은 최대 ' + capacity + '시간입니다.' };
       }
-      cls.hours += req.hours;
-      teacher.hours += req.hours;
+      for (const item of participants) item.hours += req.hours;
+      if (room) {
+        for (const slot of available) room.available.add(slot);
+      }
       pair.hours += req.hours;
       pair.remaining += req.hours;
       pair.days |= days;
-      const group = { req, cls, teacher, pair, available, remaining: req.hours, excluded: new Uint8Array(SLOT_COUNT) };
+      const group = { req, cls, teacher, participants, pair, available, remaining: req.hours, excluded: new Uint8Array(SLOT_COUNT) };
       groups.push(group);
       pair.groups.push(group);
+    }
+    for (const room of rooms.values()) {
+      if (room.hours > room.available.size) {
+        return { message: '특별실 ' + room.name + '에 주 ' + room.hours + '시간을 배정해야 하지만, 이 수업들이 사용할 수 있는 시간은 ' +
+          room.available.size + '시간입니다. 특별실 지정이나 사용 가능 시간을 조정해 주세요.' };
+      }
     }
     for (const person of [...classes.values(), ...teachers.values()]) {
       const count = slots.reduce((total, s) => total + (person.busy[s] ? 0 : 1), 0);
@@ -225,7 +330,7 @@
   }
 
   function isFree(group, slot, spreadDays) {
-    return !group.cls.busy[slot] && !group.teacher.busy[slot] && !group.excluded[slot] &&
+    return !group.excluded[slot] && group.participants.every(item => !item.busy[slot]) &&
       !(spreadDays && group.pair.daily[slot >> 3]);
   }
 
@@ -318,7 +423,7 @@
   function place(group, slot, change, occupancy) {
     const day = slot >> 3;
     const period = slot % PERIODS;
-    for (const participant of [group.cls, group.teacher]) {
+    for (const participant of group.participants) {
       participant.busy[slot] = change > 0 ? 1 : 0;
       participant.daily[day] += change;
       participant.byPeriod[period] += change;
@@ -375,22 +480,27 @@
   }
 
   function generate(model) {
-    const issue = validate(model);
+    const issue = validateFields(model);
     if (issue) return { ok: false, message: issue };
-    if (model.requirements.length === 0) return { ok: false, message: '배정할 수업을 한 개 이상 추가해 주세요.' };
+    const calendar = roomCalendar(model);
+    if (calendar.message) return { ok: false, message: calendar.message };
+    if (model.requirements.length === 0) {
+      if (model.rooms?.length) return { ok: true, lessons: [] };
+      return { ok: false, message: '배정할 수업을 한 개 이상 추가해 주세요.' };
+    }
     const deadline = Date.now() + 1400;
     for (let attempt = 0; attempt < 3; attempt++) {
-      const { groups, constrained, message } = prepare(model);
+      const { groups, constrained, message } = prepare(model, calendar);
       if (message) return { ok: false, message };
       const slice = Math.max(20, Math.floor((deadline - Date.now()) / (3 - attempt)));
       const result = search(groups, constrained, model.spreadDays, Date.now() + slice);
       if (result.lessons) return { ok: true, lessons: result.lessons };
       if (!result.timedOut) {
-        return { ok: false, message: '모든 수업을 함께 배정할 수 없습니다. 교사·학급의 수업 불가 시간, 과목별 시수 또는 시간 조건을 조정해 주세요.' };
+        return { ok: false, message: '모든 수업을 함께 배정할 수 없습니다. 교사·학급의 수업 불가 시간, 특별실 지정, 과목별 시수 또는 시간 조건을 조정해 주세요.' };
       }
     }
     return { ok: false, message: '제한 시간 안에 시간표를 찾지 못했습니다. 다시 생성하거나 수업 조건을 조정해 주세요.' };
   }
 
-  globalThis.TimetableEngine = Object.freeze({ defaultModel, generate, validate, gradeOf, fitsTimeRules, DAYS, PERIODS });
+  globalThis.TimetableEngine = Object.freeze({ defaultModel, generate, validate, gradeOf, fitsTimeRules, fitsRoomRules, DAYS, PERIODS });
 })();
