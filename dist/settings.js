@@ -71,6 +71,10 @@
       const field = { subjects: 'subjectId', classes: 'classId', teachers: 'teacherId', rooms: 'roomId' }[section];
       return draft.requirements.filter(req => req[field] === item.id);
     };
+    const relatedVisits = item => {
+      const field = { classes: 'classId', teachers: 'teacherId', rooms: 'roomId' }[section];
+      return field ? (draft.visits || []).filter(visit => visit[field] === item.id) : [];
+    };
 
     function entityList() {
       return `<div class="tts-list"><div class="tts-list-title"><span>${meta.singular} 목록</span><span>${items.length}</span></div>
@@ -160,8 +164,8 @@
       if (!item) return `<div class="tts-detail tts-detail-empty"><span class="tts-empty-icon">${icon(sectionIcons[section])}</span><p>등록된 ${meta.singular}${section === 'subjects' ? '이' : section === 'teachers' ? '가' : '이'} 없습니다.</p><button class="tts-btn" data-do="add" type="button">${meta.singular} 추가</button></div>`;
       return `<div class="tts-detail"><div class="tts-detail-head"><h3>${meta.singular} 정보</h3><button type="button" class="tts-delete" data-do="delete">${icon('trash')}삭제</button></div>
         ${confirmDelete ? `<div class="tts-confirm"><p><strong>${escape(item.name)}</strong> ${section === 'rooms'
-          ? `특별실을 삭제할까요? 연결된 수업 ${related(item).length}건은 장소 미지정으로 바뀝니다.${item.bookings?.length ? ` 이 특별실의 고정 사용 ${item.bookings.length}건도 삭제됩니다.` : ''}`
-          : `항목과 연결된 수업 배정 ${related(item).length}건${section === 'subjects' ? ` 및 시간 조건 ${draft.timeRules.filter(rule => rule.subjectId === item.id).length}건` : ''}을 삭제할까요?`}</p>
+          ? `특별실을 삭제할까요? 연결된 수업 ${related(item).length + relatedVisits(item).length}건은 장소 미지정으로 바뀝니다.${item.bookings?.length ? ` 이 특별실의 고정 사용 ${item.bookings.length}건도 삭제됩니다.` : ''}`
+          : `항목과 연결된 수업 배정 ${related(item).length}건${relatedVisits(item).length ? ` 및 기간 수업 ${relatedVisits(item).length}건` : ''}${section === 'subjects' ? ` 및 시간 조건 ${draft.timeRules.filter(rule => rule.subjectId === item.id).length}건` : ''}을 삭제할까요?`}</p>
           <button type="button" class="tts-btn" data-do="keep">취소</button><button type="button" class="tts-btn tts-danger" data-do="confirm-delete">삭제하기</button></div>` : ''}
         <label class="tts-field"><span>${meta.singular} 이름</span><input data-name type="text" value="${escape(item.name)}" required></label>
         ${section === 'classes' ? `<label class="tts-field tts-grade-field"><span>학년</span><select data-class-grade><option value="" ${item.grade == null ? 'selected' : ''}>${autoGradeLabel(item)}</option>${gradeOptions(item.grade)}</select></label>` : ''}
@@ -503,10 +507,14 @@
           break;
         case 'confirm-delete': {
           if (section === 'rooms') {
-            for (const req of related(item)) assignRoom(req, '');
+            for (const lesson of [...related(item), ...relatedVisits(item)]) assignRoom(lesson, '');
           } else {
             const removed = new Set(related(item).map(req => req.id));
             draft.requirements = draft.requirements.filter(req => !removed.has(req.id));
+            if (draft.visits && (section === 'classes' || section === 'teachers')) {
+              const removedVisits = new Set(relatedVisits(item));
+              draft.visits = draft.visits.filter(visit => !removedVisits.has(visit));
+            }
           }
           if (section === 'subjects') draft.timeRules = draft.timeRules.filter(rule => rule.subjectId !== item.id);
           if (section === 'classes') {

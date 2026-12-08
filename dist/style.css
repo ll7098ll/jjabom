@@ -102,6 +102,15 @@ button.metric:hover { border-color: #afa7d5; }
 .metric-value small { font-size: .87rem; font-weight: 550; margin-left: 3px; color: #626777; }
 .board { border: 1px solid #dfe1ea; border-radius: 13px; background: white; box-shadow: 0 2px 5px #292d4b04; overflow: hidden; }
 .board-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; }
+.week-scope { display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px; padding:12px 18px; background:#faf9fd; border-bottom:1px solid var(--border); }
+.week-mode, .week-navigation { display:flex; flex-wrap:wrap; align-items:center; gap:4px; }
+.week-scope button, .week-scope input { min-height:32px; padding:5px 9px; background:#fff; border:1px solid #dddbea; border-radius:6px; color:#514866; font:inherit; font-size:.85rem; }
+.week-mode button[aria-pressed="true"] { background:#ebe7f7; color:#514085; border-color:#bfb5dd; font-weight:700; }
+.week-scope button:hover { border-color:#ada1cc; }
+.visit-shortcut { margin-left:auto; }
+.visit-marker { display:block; margin-bottom:3px; color:#7a3c61; font-size:.76rem; font-weight:650; }
+@media (max-width: 620px) { .week-scope {padding:10px; gap:8px;} .week-navigation {order:2; width:100%;} .week-scope input {min-width:0; max-width:100%;} }
+@media print { .week-scope {display:none !important;} }
 .board-heading { gap: 10px; min-width: 0; overflow-wrap: anywhere; }
 .view-bar { display: flex; gap: 3px; align-items: stretch; padding: 0 17px; border-bottom: 1px solid var(--border); }
 .view-bar button { border: 0; border-bottom: 2px solid transparent; margin-bottom: -1px; padding: 13px 12px 11px; background: transparent; color: var(--muted); font-weight: 600; font-size: .89rem; }
@@ -147,6 +156,7 @@ button.metric:hover { border-color: #afa7d5; }
 #storage-status { flex-shrink: 0; gap: 5px; font-size: .76rem; color: #687481; }
 #storage-status i { color: #518779; }
 .empty-state { text-align: center; padding: 50px 20px; border-top: 1px solid var(--border); }
+.partial-week { margin: 0; padding: 12px 18px; color: #714c20; background: #fff6e7; font-size: .85rem; }
 .empty-state strong { display: block; font-size: 1.1rem; }.empty-state p { margin: 9px auto 0; max-width: 650px; color: var(--muted); line-height: 1.6; overflow-wrap: anywhere; }
 .empty-action { display: inline-block; border: 1px solid #dcd6ef; color: #594e8d; background: #f4f1fc; border-radius: 7px; padding: 8px 14px; margin-top: 14px; font-size: .9rem; }
 .lesson-dialog { width: min(360px, calc(100% - 32px)); padding: 22px; border: 1px solid var(--border); border-radius: 15px; box-shadow: 0 20px 60px #221f4430; color: #2b2c40; }

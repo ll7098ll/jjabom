@@ -19,6 +19,7 @@ python -m http.server 8000 --bind 127.0.0.1 --directory dist
 | 소개 화면과 사용법 슬라이드 | [index.html](../dist/index.html), [home.js](../dist/home.js), [home.css](../dist/home.css), [guide-examples.js](../dist/guide-examples.js), [guide-examples.css](../dist/guide-examples.css) |
 | 생성기 화면, 반응형 레이아웃, 인쇄 스타일 | [generator.html](../dist/generator.html), [style.css](../dist/style.css) |
 | 학급·교사·과목 편집, 시수와 시간 조건 입력 | [settings.js](../dist/settings.js), [settings.css](../dist/settings.css) |
+| 기간 수업의 날짜 계산·충돌 확인, 등록 화면 | [visits.js](../dist/visits.js), [visit-editor.js](../dist/visit-editor.js), [visit-editor.css](../dist/visit-editor.css) |
 | 입력 검증, 시간 조건 판정, 배정 탐색 | [engine.js](../dist/engine.js) |
 | 저장 및 복원, 필터, 시간표 렌더링, 다운로드 | [app.js](../dist/app.js) |
 | 한글·엑셀 문서 구조와 ZIP 패키징 | [hwpx.js](../dist/hwpx.js), [xlsx.js](../dist/xlsx.js), [zip.js](../dist/zip.js) |
@@ -34,11 +35,16 @@ python -m http.server 8000 --bind 127.0.0.1 --directory dist
 | `classes`, `teachers`, `subjects` | 각 항목은 고유한 문자열 `id`와 `name`을 갖는다. 학급의 `grade`는 선택 항목이며 1~6학년을 지원한다. 교사의 `blocked`와 학급별 `classBlocked[classId]`는 수업 불가 슬롯 목록이다. |
 | `requirements` | 항목 하나에 `id`, `classId`, `teacherId`, `subjectId`, 주당 시수 `hours`와 선택 항목 `roomId`를 둔다. 시수는 양의 정수다. 같은 교사 ID로 여러 학년과 과목의 배정을 등록할 수 있다. |
 | `rooms` | 각 실은 `id`, `name`, 사용 불가 슬롯 `blocked`와 고정 사용 목록 `bookings`를 갖는다. 고정 사용은 사용명 `label`, 슬롯 `slot`과 선택 학급 `classId`를 가지며 같은 시간에 실과 지정 학급을 점유한다. 이전 저장 데이터에는 이 목록이 없을 수 있다. |
+| `visits` | 기간 수업 목록이다. 한 건은 `{id, teacherId, role, title, classId, roomId?, start, end, slot}`로 저장한다. `teacherId`와 `classId`는 기존 담당자·학급을 참조하고 `roomId`는 선택한 특별실을 참조한다. 이전 모델에는 `visits`가 없을 수 있다. |
 | `periods` | 하루 교시 수를 1~8 중에서 선택한다. 현재 교시 범위를 벗어난 슬롯은 이번 편성 후보에서 제외된다. |
 | `spreadDays` | 켜면 같은 학급·과목의 수업을 하루 한 번까지 배정한다. 담당 교사가 여러 명이어도 같은 학급·과목으로 계산한다. |
 | `timeRules` | 학년·과목별 시간 조건 목록이다. 각 항목에는 `id`, `grade`, `subjectId`, `mode`, `slots`가 필요하다. `minimum` 모드는 최소 시수 `hours`도 받는다. |
 
 슬롯 번호는 항상 **요일 인덱스 × 8 + 교시 인덱스**다. 월요일과 1교시의 인덱스는 각각 0이다. 하루 6교시를 선택해도 화요일 1교시는 8, 목요일 2교시는 25다. 저장된 모델에서 `grade`가 비어 있으면 `gradeOf`가 `3학년 1반`, `3-1` 같은 이름에서 학년을 읽는다. 이름으로 판별하기 어려운 학급에는 학년을 직접 지정한다.
+
+기간 수업의 `start`와 `end`는 양끝 날짜를 포함하는 `YYYY-MM-DD` 값이다. 예를 들어 `start: '2026-04-06', end: '2026-04-20', slot: 1`이면 4월 6일·13일·20일 월요일 2교시에 열린다. 1회 수업은 시작일과 종료일이 같다. 두 기간 수업은 같은 슬롯에서 실제 수업 날짜가 겹치고 담당자·학급·특별실 중 하나 이상을 함께 쓸 때 충돌한다.
+
+현재 정규 수업과 충돌하는 기간 수업은 등록 단계에서 안내한다. 정규 주간표는 모든 주에 반복되므로 다시 편성할 때는 각 기간 수업이 사용할 담당자·학급·특별실의 슬롯을 제외한다. 정규 수업 배정이 없어도 기간 수업이 있으면 날짜를 선택해 주간표를 조회하고 출력할 수 있다.
 
 다음은 3학년 각 반의 영어 수업 중 주 1차시 이상을 화·목 1~2교시에 배정하는 예다.
 
@@ -66,17 +72,17 @@ console.log(result.ok ? result.lessons : result.message);
 
 ## 저장, 조회, 파일 출력
 
-생성기는 `localStorage`의 `sigan.timetable.v1` 키에 `{model, result, showLocations}`를 저장한다. 복원 시 `validSavedLessons`가 수업 시수와 참조, 교사·학급 중복, 불가 시간, 요일 분산, 학년·과목 시간 조건을 확인한다. 설정을 저장해도 기존 시간표가 유효하면 배치를 유지한다. 다른 포트나 배포 주소로 옮겨 테스트할 때는 해당 주소의 저장 상태에서 시작한다.
+생성기는 `localStorage`의 `sigan.timetable.v1` 키에 `{model, result, showLocations, weekStart}`를 저장한다. `weekStart`는 주차 조회의 월요일을 뜻하고 비어 있으면 기본 주간표를 연다. 복원 시 `validSavedLessons`가 수업 시수와 참조, 교사·학급·특별실 중복, 불가 시간, 요일 분산, 학년·과목 시간 조건과 기간 수업 충돌을 확인한다. 설정을 저장해도 기존 시간표가 유효하면 배치를 유지한다. 다른 포트나 배포 주소로 옮겨 테스트할 때는 해당 주소의 저장 상태에서 시작한다.
 
 `app.js`의 `buildTables`가 화면과 내보내기에 사용할 주간표를 만든다. 각 표의 `rows`는 교시 순서이고, 한 행의 `cells`는 월~금 다섯 배열이다. 각 요일 배열에는 동시에 열리는 모든 수업의 `subject`, `teacher`, `className`이 들어간다.
 
 | 기능 | 동작과 점검 위치 |
 | --- | --- |
-| 화면과 인쇄 | 선택한 전체·교사·반 보기와 과목 필터를 반영한다. 현재 보이는 수업과 인쇄 미리보기의 제목·셀을 대조한다. |
+| 화면과 인쇄 | 기본 주간표 또는 선택한 날짜가 속한 월~금에 대해 전체·교사·반·특별실 보기와 과목 필터를 반영한다. 해당 주의 기간 수업과 표 제목을 인쇄 미리보기와 대조한다. |
 | 한글 전체 다운로드 | `TimetableHwpx.create({title, tables})`가 편집 가능한 HWPX 표를 만든다. 각 시간표는 새 쪽에서 시작하고 긴 표는 여러 쪽에 이어진다. 표 구조는 ZIP 안의 `Contents/section0.xml`에서 확인할 수 있다. |
 | 엑셀 전체 다운로드 | `TimetableXlsx.create({title, tables})`가 표마다 시트 하나를 만든다. 시트 이름은 금지 문자, 길이, 중복을 처리하고 원래 제목은 시트 안에 적는다. 동시 수업이 많으면 같은 교시의 연속 행으로 표시한다. 시트 순서는 `xl/workbook.xml`, 셀과 문자열은 `xl/worksheets/`와 `xl/sharedStrings.xml`에서 확인한다. |
 
-두 **전체 다운로드**는 등록된 교사, 반, 특별실을 모두 `buildTables`에 넘긴다. 조회 필터를 바꾼 뒤에도 전체 시간표, 교사별 시간표, 반별 시간표, 특별실별 시간표가 등록 순서대로 들어가야 한다. 수업이 없는 교사·반·특별실에도 빈 주간표가 생긴다. 다운로드 버튼은 편성이 성공하고 생성 작업이 끝나면 활성화된다. 각 출력기는 브라우저에서 만든 `Blob`을 반환한다.
+두 **전체 다운로드**는 선택한 주에 대해 등록된 교사, 반, 특별실을 모두 `buildTables`에 넘긴다. 조회 필터를 바꾼 뒤에도 전체 시간표, 교사별 시간표, 반별 시간표, 특별실별 시간표가 등록 순서대로 들어가야 한다. 날짜가 지정된 기간 수업은 해당 주에만 포함되며 수업이 없는 교사·반·특별실에도 빈 주간표가 생긴다. 다운로드 버튼은 편성이 성공하고 생성 작업이 끝나면 활성화된다. 각 출력기는 브라우저에서 만든 `Blob`을 반환한다.
 
 ## 검증 명령
 

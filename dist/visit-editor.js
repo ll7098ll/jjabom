@@ -1,0 +1,238 @@
+(() => {
+  'use strict';
+
+  const roles = ['예술강사', '보건', '영양', '사서', '상담', '기타'];
+  const days = ['월', '화', '수', '목', '금'];
+  const escape = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
+  const newId = () => globalThis.crypto?.randomUUID?.() ?? ('visit-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
+  const option = (value, label, current) => `<option value="${escape(value)}"${String(value) === String(current) ? ' selected' : ''}>${escape(label)}</option>`;
+  const entityOptions = (items, current) => items.map(item => option(item.id, item.name, current)).join('');
+  function weekday(iso) { return (new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7; }
+  let activeDialog;
+
+  function open(model, baseLessons, onSave, { focusId, date } = {}) {
+    if (activeDialog?.open) activeDialog.close();
+    const api = globalThis.TimetableVisits;
+    const draft = structuredClone(model);
+    const initialDate = api.shiftDate(date, 0) || api.today();
+    const originals = new Map((draft.visits || []).map(visit => [visit.id, visit]));
+
+    function fromVisit(v) {
+      return { id: v.id, teacherId: v.teacherId, newName: '', role: v.role, title: v.title, classId: v.classId,
+        roomId: v.roomId || '', mode: v.start === v.end ? 'once' : 'weekly', start: v.start, end: v.end,
+        day: Math.floor(v.slot / 8), period: v.slot % 8 };
+    }
+    function blank() {
+      return { id: newId(), teacherId: draft.teachers[0]?.id || '', newName: '', role: roles[0], title: '',
+        classId: draft.classes[0]?.id || '', roomId: '', mode: 'once', start: initialDate, end: initialDate,
+        day: weekday(initialDate) < 5 ? weekday(initialDate) : 0, period: 0 };
+    }
+
+    const forms = [...originals.values()].map(fromVisit);
+    if (!forms.length && draft.classes.length) forms.push(blank());
+    const initialState = JSON.stringify(forms);
+    let selected = forms.find(form => form.id === focusId) || forms[0];
+    const dialog = document.createElement('dialog');
+    dialog.className = 'visit-dialog';
+    dialog.setAttribute('aria-labelledby', 'visit-heading');
+    dialog.innerHTML = `
+      <header class="ve-head"><div><h2 id="visit-heading">기간 수업</h2><p>하루 수업이나 일정 기간 매주 반복되는 수업을 등록하세요.</p></div>
+        <button type="button" class="ve-close" data-visit-action="cancel" aria-label="기간 수업 창 닫기">×</button></header>
+      <div class="ve-scroll"><div class="ve-layout"><aside class="ve-list" aria-label="기간 수업 목록"></aside><div class="ve-editor"></div></div></div>
+      <footer class="ve-footer"><div class="ve-feedback" role="alert"></div><div class="ve-actions">
+        <button type="button" data-visit-action="cancel">취소</button><button class="ve-primary" type="button" data-visit-action="save">저장</button></div></footer>`;
+    const list = dialog.querySelector('.ve-list');
+    const editor = dialog.querySelector('.ve-editor');
+    const feedback = dialog.querySelector('.ve-feedback');
+    const field = key => editor.querySelector('[data-visit-field="' + key + '"]');
+    const saveButton = dialog.querySelector('[data-visit-action="save"]');
+    const classNames = new Map(draft.classes.map(cls => [cls.id, cls.name]));
+
+    function renderList() {
+      list.innerHTML = `<div class="ve-list-title">수업 목록</div><div class="ve-items">${forms.map(form => {
+        const when = form.mode === 'once' ? form.start : (days[form.day] ? '매주 ' + days[form.day] + '요일' : '');
+        const duration = form.mode === 'weekly' ? `${form.start} ~ ${form.end}` : form.start;
+        return `<button type="button" data-visit-action="select" data-id="${escape(form.id)}" aria-pressed="${selected === form}" title="${escape(duration)}">
+          <strong>${escape(form.title || '새 기간 수업')}</strong><small>${escape(classNames.get(form.classId))}</small><small>${escape(when)} · ${form.period + 1}교시</small></button>`;
+      }).join('')}</div><button type="button" class="ve-add" data-visit-action="add" ${draft.classes.length ? '' : 'disabled'}>기간 수업 추가</button>`;
+    }
+
+    function updateWeekButton() {
+      const button = editor.querySelector('[data-visit-action="week"]');
+      if (button) {
+        button.disabled = initialState !== JSON.stringify(forms);
+        button.title = button.disabled ? '편집한 수업을 저장하면 해당 주로 이동합니다.' : '첫 수업이 있는 주를 시간표에서 보기';
+      }
+    }
+    function render() {
+      feedback.replaceChildren();
+      renderList();
+      saveButton.disabled = !forms.length && !originals.size;
+      if (!selected) {
+        editor.innerHTML = `<p class="ve-empty">${draft.classes.length ? '목록에서 기간 수업을 추가하세요.' : '학급 관리에서 수업을 받을 학급을 먼저 등록하세요. 담당 교사나 강사는 이 창에서 추가할 수 있습니다.'}</p>`;
+        return;
+      }
+      const f = selected;
+      const once = f.mode === 'once';
+      const availableRoles = roles.includes(f.role) ? roles : [...roles, f.role];
+      editor.innerHTML = `<div class="ve-editor-head"><h3>${originals.has(f.id) ? '수업 편집' : '새 기간 수업'}</h3>
+          <button type="button" class="ve-delete" data-visit-action="delete" aria-label="선택한 기간 수업 삭제">삭제</button></div>
+        <div class="ve-fields">
+          <label class="ve-wide">수업명<input type="text" data-visit-field="title" value="${escape(f.title)}" placeholder="예: 연극 체험" required></label>
+          <label>담당 역할<select data-visit-field="role">${availableRoles.map(role => option(role, role, f.role)).join('')}</select></label>
+          <label>담당 교사·강사<select data-visit-field="teacherId">${entityOptions(draft.teachers, f.teacherId)}${option('', '새 담당자 등록', f.teacherId)}</select></label>
+          ${f.teacherId ? '' : `<label class="ve-wide">새 담당자 이름<input type="text" data-visit-field="newName" value="${escape(f.newName)}" placeholder="교사 또는 강사 이름" required></label>`}
+          <label>수업 학급<select data-visit-field="classId" required>${entityOptions(draft.classes, f.classId)}</select></label>
+          <label>특별실<select data-visit-field="roomId">${option('', '미지정', f.roomId)}${entityOptions(draft.rooms || [], f.roomId)}</select></label>
+        </div>
+        <section class="ve-schedule" aria-label="수업 일정"><div class="ve-fields">
+          <label class="ve-wide">수업 방식<select data-visit-field="mode">${option('once','하루만', f.mode)}${option('weekly','기간 내 매주', f.mode)}</select></label>
+          <label>${once ? '수업 날짜' : '시작일'}<input type="date" data-visit-field="start" value="${escape(f.start)}" required></label>
+          ${once ? '' : `<label>종료일<input type="date" data-visit-field="end" value="${escape(f.end)}" required></label>
+            <label>수업 요일<select data-visit-field="day">${days.map((d, i) => option(i,d + '요일',f.day)).join('')}</select></label>`}
+          <label>수업 교시<select data-visit-field="period">${Array.from({ length: draft.periods }, (_, p) => option(p, (p + 1) + '교시', f.period)).join('')}</select></label>
+        </div></section>
+        ${originals.has(f.id) ? '<button type="button" class="ve-week" data-visit-action="week">해당 주 보기</button>' : ''}`;
+      updateWeekButton();
+    }
+
+    function issue(form, key, message) {
+      selected = form;
+      render();
+      feedback.textContent = message;
+      const control = field(key);
+      control?.setAttribute('aria-invalid', 'true');
+      control?.focus();
+    }
+
+    function save() {
+      const teachers = [...draft.teachers];
+      const added = new Map();
+      const visits = [];
+      for (const f of forms) {
+        if (!f.title.trim()) { issue(f, 'title', '수업명을 입력해 주세요.'); return; }
+        if (!draft.classes.some(cls => cls.id === f.classId)) { issue(f, 'classId', '수업을 받을 학급을 선택해 주세요.'); return; }
+        let teacherId = f.teacherId;
+        if (!teacherId) {
+          const name = f.newName.trim();
+          if (!name) { issue(f, 'newName', '새 담당자의 이름을 입력해 주세요.'); return; }
+          if (draft.teachers.some(t => t.name.trim() === name)) {
+            issue(f, 'teacherId', `이미 등록된 이름입니다. 담당 교사·강사 목록에서 ‘${name}’을 선택해 주세요.`); return;
+          }
+          if (!added.has(name)) {
+            const teacher = { id: newId(), name, blocked: [] };
+            added.set(name, teacher.id);
+            teachers.push(teacher);
+          }
+          teacherId = added.get(name);
+        }
+        const once = f.mode === 'once';
+        const end = once ? f.start : f.end;
+        if (!api.shiftDate(f.start, 0)) { issue(f, 'start', '수업 날짜를 입력해 주세요.'); return; }
+        if (!api.shiftDate(end, 0) || end < f.start) { issue(f, 'end', '종료일은 시작일과 같거나 늦어야 합니다.'); return; }
+        const day = once ? weekday(f.start) : f.day;
+        if (day > 4) { issue(f, 'start', '수업 날짜를 월요일부터 금요일 중에서 선택해 주세요.'); return; }
+        const visit = { id: f.id, teacherId, role: f.role, title: f.title.trim(), classId: f.classId,
+          start: f.start, end, slot: day * 8 + f.period };
+        if (f.roomId) visit.roomId = f.roomId;
+        if (!api.firstDate(visit)) { issue(f, 'day', '선택한 기간에 수업 요일이 없습니다. 날짜 범위나 요일을 바꿔 주세요.'); return; }
+        visits.push(visit);
+      }
+      const result = { ...draft, teachers, visits };
+      const message = api.validate(result, baseLessons);
+      if (message) {
+        // Check the edited visit last to direct a pairwise conflict to the entry being changed.
+        const ordered = visits.filter(v => v.id !== selected?.id).concat(visits.filter(v => v.id === selected?.id));
+        const prefix = [];
+        for (const visit of ordered) {
+          prefix.push(visit);
+          const problem = api.validate({ ...result, visits: prefix }, baseLessons);
+          if (!problem) continue;
+          const form = forms.find(f => f.id === visit.id);
+          issue(form, 'period', problem);
+          const alternatives = [];
+          for (let p = 0; p < draft.periods; p++) {
+            if (p === form.period) continue;
+            const trial = { ...visit, slot: Math.floor(visit.slot / 8) * 8 + p };
+            if (!api.validate({ ...result, visits: visits.map(v => v === visit ? trial : v) }, baseLessons)) alternatives.push(p);
+          }
+          if (alternatives.length) {
+            feedback.insertAdjacentHTML('beforeend', `<div class="ve-alternatives"><span>가능한 교시</span>${alternatives.map(p => `<button type="button" data-visit-action="period" data-period="${p}">${p + 1}교시</button>`).join('')}</div>`);
+          }
+          return;
+        }
+        feedback.textContent = message;
+        return;
+      }
+      const focusVisit = visits.find(v => v.id === selected?.id);
+      onSave(result, focusVisit ? api.firstDate(focusVisit) : initialDate);
+      dialog.close();
+    }
+
+    dialog.addEventListener('input', event => {
+      const input = event.target;
+      const key = input.dataset.visitField;
+      if (!selected || !key) return;
+      feedback.replaceChildren();
+      input.removeAttribute('aria-invalid');
+      selected[key] = key === 'day' || key === 'period' ? Number(input.value) : input.value;
+      if (key === 'mode') {
+        if (selected.mode === 'weekly' && (!selected.end || selected.end <= selected.start)) {
+          selected.end = api.shiftDate(selected.start, 7) || selected.start;
+          const day = weekday(selected.start);
+          if (day < 5) selected.day = day;
+        }
+        render(); field('mode')?.focus(); return;
+      }
+      if (key === 'teacherId') {
+        selected.newName = '';
+        render(); field(selected.teacherId ? 'teacherId' : 'newName')?.focus(); return;
+      }
+      if (['title', 'classId', 'start', 'end', 'day', 'period'].includes(key)) renderList();
+      updateWeekButton();
+    });
+    dialog.addEventListener('click', event => {
+      const button = event.target.closest('[data-visit-action]');
+      if (!button) return;
+      switch (button.dataset.visitAction) {
+        case 'cancel': dialog.close(); break;
+        case 'save': save(); break;
+        case 'select':
+          selected = forms.find(f => f.id === button.dataset.id);
+          render(); list.querySelector('[aria-pressed="true"]')?.focus(); break;
+        case 'add': {
+          const pending = forms.find(f => !originals.has(f.id) && !f.title.trim());
+          selected = pending || blank();
+          if (!pending) forms.push(selected);
+          render(); field('title')?.focus(); break;
+        }
+        case 'delete': {
+          const index = forms.indexOf(selected);
+          forms.splice(index, 1);
+          selected = forms[index] || forms[index - 1];
+          render(); (list.querySelector('[aria-pressed="true"]') || list.querySelector('[data-visit-action="add"]'))?.focus();
+          break;
+        }
+        case 'period':
+          selected.period = Number(button.dataset.period);
+          render(); field('period')?.focus(); break;
+        case 'week': {
+          if (JSON.stringify(forms) !== initialState) break;
+          const target = api.firstDate(originals.get(selected.id));
+          if (target) { onSave(model, target); dialog.close(); }
+          break;
+        }
+      }
+    });
+    dialog.addEventListener('close', () => {
+      if (activeDialog === dialog) activeDialog = null;
+      dialog.remove();
+    }, { once: true });
+    render();
+    document.body.append(dialog);
+    activeDialog = dialog;
+    dialog.showModal();
+    if (selected) field('title')?.focus({ preventScroll: true });
+  }
+  globalThis.VisitEditor = Object.freeze({ open });
+})();

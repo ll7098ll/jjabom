@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: '24'
       - name: Test scheduling constraints
-        run: node --test tests/time-rules.test.cjs
+        run: node --test tests/*.test.cjs
       - name: Test HWPX and XLSX exports
         run: python3 -B -m unittest discover -s tests -p "test_*.py" -v
       - name: Package the static site

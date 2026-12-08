@@ -2,6 +2,7 @@
   'use strict';
 
   const engine = globalThis.TimetableEngine;
+  const visits = globalThis.TimetableVisits;
   const $ = id => document.getElementById(id);
   const STORE = 'sigan.timetable.v1';
   const exportFormats = {
@@ -52,6 +53,7 @@
   let classFilter = '';
   let roomFilter = '';
   let showLocations = true;
+  let weekStart = '';
   let detailLesson;
   let busy = false;
   let stored = true;
@@ -65,6 +67,7 @@
       if (saved && !engine.validate(saved.model)) {
         model = saved.model;
         showLocations = saved.showLocations !== false;
+        if (typeof saved.weekStart === 'string' && saved.weekStart) weekStart = visits.mondayOf(saved.weekStart) || '';
         if (saved.result?.ok && validSavedLessons(saved.result.lessons)) result = saved.result;
       }
     } catch { /* A new session also works when local storage is unavailable. */ }
@@ -72,7 +75,7 @@
   }
 
   function validSavedLessons(lessons) {
-    if (!Array.isArray(lessons) || (!lessons.length && !model.rooms?.length)) return false;
+    if (!Array.isArray(lessons) || (!lessons.length && !model.rooms?.length && !model.visits?.length)) return false;
     const requirements = index(model.requirements);
     const teachers = index(model.teachers);
     const counts = new Map();
@@ -100,7 +103,7 @@
 
   function persist() {
     try {
-      localStorage.setItem(STORE, JSON.stringify({ model, result, showLocations }));
+      localStorage.setItem(STORE, JSON.stringify({ model, result, showLocations, weekStart }));
       stored = true;
     } catch { stored = false; }
     $('storage-status').lastElementChild.textContent = stored ? '이 기기에 저장됨' : '이 기기에 저장할 수 없음';
@@ -128,6 +131,8 @@
     $('class-picker').hidden = view !== 'class';
     $('room-picker').hidden = view !== 'room';
     $('show-locations').checked = showLocations;
+    document.querySelector('[data-view="teacher"]').textContent = teacherViewLabel();
+    $('teacher-filter').setAttribute('aria-label', model.visits?.length ? '담당 교사 또는 강사 선택' : '전담 교사 선택');
     for (const button of document.querySelectorAll('[data-view]')) {
       const mode = button.dataset.view;
       button.setAttribute('aria-pressed', String(mode === view));
@@ -135,13 +140,33 @@
     }
   }
 
+  function teacherViewLabel() {
+    return model.visits?.length ? '교사·강사별 시간표' : '전담교사별 시간표';
+  }
+
+  function syncWeekControls() {
+    $('week-navigation').hidden = !weekStart;
+    $('base-week').setAttribute('aria-pressed', String(!weekStart));
+    $('dated-week').setAttribute('aria-pressed', String(!!weekStart));
+    if (weekStart) $('week-date').value = weekStart;
+  }
+
+  function changeWeek(date) {
+    const monday = date ? visits.mondayOf(date) : '';
+    if (date && !monday) return;
+    weekStart = monday;
+    syncWeekControls();
+    renderTable();
+    persist();
+  }
+
   function renderMetrics() {
     const hours = model.requirements.reduce((n, req) => n + req.hours, 0);
     const specs = [
       ['등록 과목', model.subjects.length, '개', 'books', '#6853a1', '#f0eaf9', 'subjects'],
-      ['전담 교사', model.teachers.length, '명', 'people', '#4975ac', '#e9f0fb', 'teachers'],
+      [model.visits?.length ? '교사·강사' : '전담 교사', model.teachers.length, '명', 'people', '#4975ac', '#e9f0fb', 'teachers'],
       ['대상 학급', model.classes.length, '학급', 'school', '#3c8274', '#e6f3ee', 'classes'],
-      ['주당 수업', hours, '차시', 'clock', '#a57837', '#faf0de', 'subjects']
+      [model.visits?.length ? '기본 주당 수업' : '주당 수업', hours, '차시', 'clock', '#a57837', '#faf0de', 'subjects']
     ];
     $('metrics').innerHTML = specs.map(([label, count, unit, glyph, fg, bg, section]) => `
       <button class="metric" data-settings="${section}" style="--metric-fg:${fg};--metric-bg:${bg}">
@@ -167,17 +192,19 @@
     const rooms = index(model.rooms || []);
     const requirements = index(model.requirements);
     const selectedSubject = subjects.get(subjectId);
-    const days = engine.DAYS.map(day => day + '요일');
+    const days = engine.DAYS.map((day, i) => weekStart
+      ? day + '요일 ' + visits.shiftDate(weekStart, i).slice(5).replace('-', '/')
+      : day + '요일');
     function emptyTable(title, sheetName) {
       const rows = Array.from({ length: model.periods }, (_, p) => ({
         period: (p + 1) + '교시', cells: days.map(() => [])
       }));
-      return { title, sheetName, days, rows, count: 0, bookingCount: 0 };
+      return { title, sheetName, days, rows, count: 0, bookingCount: 0, visitCount: 0 };
     }
     const all = scope.all ? emptyTable('전체 시간표', '전체 시간표') : null;
     const teacherTables = new Map(scope.teachers.map(id => {
       const name = teachers.get(id).name;
-      return [id, emptyTable('전담교사별 시간표 · ' + name, '교사 · ' + name)];
+      return [id, emptyTable(teacherViewLabel() + ' · ' + name, '교사 · ' + name)];
     }));
     const classTables = new Map(scope.classes.map(id => {
       const name = classes.get(id).name;
@@ -192,9 +219,10 @@
       table.rows[slot % 8].cells[Math.floor(slot / 8)].push(entry);
       if (entry.kind === 'booking') table.bookingCount++;
       else if (entry.kind !== 'blocked') table.count++;
+      if (entry.kind === 'visit') table.visitCount++;
     }
-    if (result.ok) {
-      result.lessons.forEach((lesson, i) => {
+    if (canViewSchedule()) {
+      (result.lessons || []).forEach((lesson, i) => {
         if (subjectId && lesson.subjectId !== subjectId) return;
         const { classId, teacherId, slot } = lesson;
         const byTeacher = teacherTables.get(teacherId);
@@ -211,6 +239,20 @@
           if (table) addEntry(table, slot, entry);
         }
       });
+      if (weekStart) {
+        for (const {visit} of visits.forWeek(model.visits || [], weekStart)) {
+          if (subjectId && selectedSubject?.name !== visit.title) continue;
+          const room = rooms.get(visit.roomId);
+          const entry = {
+            kind: 'visit', visitId: visit.id, title: visit.title, subject: '기간 수업 · ' + visit.title,
+            className: classes.get(visit.classId).name, teacher: teachers.get(visit.teacherId).name + ' (' + visit.role + ')',
+            location: showLocations && room ? room.name : '', color: 'color-rose'
+          };
+          for (const table of [all, teacherTables.get(visit.teacherId), classTables.get(visit.classId), roomTables.get(visit.roomId)]) {
+            if (table) addEntry(table, visit.slot, entry);
+          }
+        }
+      }
       for (const room of rooms.values()) {
         const roomTable = roomTables.get(room.id);
         if (roomTable) {
@@ -232,15 +274,21 @@
       }
     }
     for (const table of tables) {
-      table.subtitle = [selectedSubject?.name, result.ok ? `주 ${table.count}차시` : '미편성',
+      table.subtitle = [weekStart ? weekStart + ' ~ ' + visits.shiftDate(weekStart, 4) : '', selectedSubject?.name,
+        canViewSchedule() ? `주 ${table.count}차시` : '', result.ok ? '' : '기본 주간표 미편성',
+        table.visitCount ? `기간 수업 ${table.visitCount}차시 포함` : '',
         table.bookingCount ? `고정 사용 ${table.bookingCount}건` : ''].filter(Boolean).join(' · ');
     }
     return tables;
   }
 
+  function canViewSchedule() {
+    return result.ok || Boolean(weekStart && model.visits?.length);
+  }
+
   function updateOutputButtons() {
-    $('print').disabled = busy || !result.ok;
-    for (const ext of Object.keys(exportFormats)) $('download-' + ext).disabled = busy || exporting || !result.ok;
+    $('print').disabled = busy || !canViewSchedule();
+    for (const ext of Object.keys(exportFormats)) $('download-' + ext).disabled = busy || exporting || !canViewSchedule();
   }
 
   function renderTable() {
@@ -253,15 +301,17 @@
     }, subjectFilter);
     const { title, subtitle, days, rows, count } = table;
     $('board-title').textContent = title;
-    const empty = result.ok && !count && !table.bookingCount ? ' · 배정된 수업이 없습니다.' : '';
+    const empty = !weekStart && model.visits?.length ? ' · 기간 수업은 날짜별 시간표에서 확인하세요.' :
+      result.ok && !count && !table.bookingCount ? ' · 배정된 수업이 없습니다.' : '';
     $('filter-info').innerHTML = `<span>${escape(subtitle + empty)}</span>${subjectFilter ? '<button id="clear-filters" type="button">과목 필터 해제</button>' : ''}`;
     $('print-heading').textContent = subtitle;
     updateOutputButtons();
-    if (!result.ok) {
+    if (!canViewSchedule()) {
       if (!model.requirements.length) {
         const [section, action] = !model.classes.length ? ['classes', '학급 추가'] :
           !model.subjects.length ? ['subjects', '과목 추가'] : ['teachers', model.teachers.length ? '담당 수업 배정' : '전담 교사 추가'];
-        $('table-wrap').innerHTML = `<div class="empty-state"><strong>첫 수업을 등록해 주세요</strong><p>학급과 과목을 등록하고, 전담 교사에게 학급별 과목과 주당 시수를 배정하세요.</p><button class="empty-action" data-settings="${section}">${action}</button></div>`;
+        const addVisit = model.classes.length ? ' <button class="empty-action" data-visit-editor>기간 수업 등록</button>' : '';
+        $('table-wrap').innerHTML = `<div class="empty-state"><strong>첫 수업을 등록해 주세요</strong><p>학급을 추가한 뒤 전담 교사의 주당 수업을 배정하거나 예술강사·비교과교사의 기간 수업을 등록하세요.</p><button class="empty-action" data-settings="${section}">${action}</button>${addVisit}</div>`;
         return;
       }
       const editRules = model.timeRules?.length ? '<button class="empty-action" data-settings="conditions">배정 조건 수정</button>' : '';
@@ -274,15 +324,18 @@
           if (entry.kind === 'blocked') return '<span class="room-block">사용 불가</span>';
           const meta = [entry.className, entry.teacher].filter(Boolean).join(' · ');
           const label = [days[day], row.period, entry.subject, meta, entry.location].filter(Boolean).join(', ');
-          const action = entry.kind === 'booking' ? `data-settings="rooms" data-focus-id="${escape(entry.roomId)}"` : `data-lesson="${entry.index}"`;
+          let action = `data-lesson="${entry.index}"`;
+          if (entry.kind === 'booking') action = `data-settings="rooms" data-focus-id="${escape(entry.roomId)}"`;
+          if (entry.kind === 'visit') action = `data-visit-editor data-focus-id="${escape(entry.visitId)}"`;
           return `<button type="button" class="lesson ${entry.color}" ${action} aria-label="${escape(label)}">
-            <span class="lesson-title">${escape(entry.subject)}</span>${meta ? '<span class="lesson-meta">' + escape(meta) + '</span>' : ''}${entry.location ? '<span class="lesson-location">장소 · ' + escape(entry.location) + '</span>' : ''}</button>`;
+            ${entry.kind === 'visit' ? '<span class="visit-marker">기간 수업</span>' : ''}<span class="lesson-title">${escape(entry.title || entry.subject)}</span>${meta ? '<span class="lesson-meta">' + escape(meta) + '</span>' : ''}${entry.location ? '<span class="lesson-location">장소 · ' + escape(entry.location) + '</span>' : ''}</button>`;
         }).join('');
         return `<td><div class="slot-list">${lessons}</div></td>`;
       }).join('');
       return `<tr><th scope="row">${row.period}</th>${cells}</tr>`;
     }).join('');
-    $('table-wrap').innerHTML = `<table class="timetable" aria-labelledby="board-title"><thead><tr><th scope="col">교시</th>${days.map(d => `<th scope="col">${d}</th>`).join('')}</tr></thead><tbody>${tableRows}</tbody></table>`;
+    const notice = result.ok ? '' : `<p class="partial-week">기본 주간표 미편성 · ${escape(result.message)}</p>`;
+    $('table-wrap').innerHTML = notice + `<table class="timetable" aria-labelledby="board-title"><thead><tr><th scope="col">교시</th>${days.map(d => `<th scope="col">${d}</th>`).join('')}</tr></thead><tbody>${tableRows}</tbody></table>`;
   }
 
   function render() {
@@ -298,6 +351,7 @@
     $('time-rule-count').textContent = ruleCount;
     $('time-rule-count').setAttribute('aria-label', `학년·과목별 시간 조건 ${ruleCount}개`);
     setFilters();
+    syncWeekControls();
     renderMetrics();
     renderSubjects();
     renderTable();
@@ -319,7 +373,7 @@
   }
 
   async function downloadTimetables(ext) {
-    if (busy || exporting || !result.ok) return;
+    if (busy || exporting || !canViewSchedule()) return;
     exporting = true;
     updateOutputButtons();
     try {
@@ -329,7 +383,7 @@
         classes: model.classes.map(cls => cls.id),
         rooms: (model.rooms || []).map(room => room.id)
       });
-      const title = '전담시간표 모음';
+      const title = '전담시간표 모음' + (weekStart ? ' (' + weekStart + ' 주간)' : '');
       const blob = await exportFormats[ext].create({ title, tables });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -355,15 +409,33 @@
     closeMenu();
     globalThis.TimetableSettings.open(section, source, draft => {
       if (JSON.stringify(draft) === JSON.stringify(source)) return;
-      model = draft;
-      if (result.ok && validSavedLessons(result.lessons)) {
-        persist();
-        render();
-        note(stored ? '설정을 저장했습니다.' : '이 기기에 설정을 저장할 수 없습니다.');
-      } else {
-        generate(true);
-      }
+      saveModel(draft);
     }, focusId);
+  }
+
+  function saveModel(draft) {
+    model = draft;
+    if (result.ok && validSavedLessons(result.lessons)) {
+      persist();
+      render();
+      note(stored ? '설정을 저장했습니다.' : '이 기기에 설정을 저장할 수 없습니다.');
+    } else {
+      generate(true);
+    }
+  }
+
+  function editVisits(focusId) {
+    if (busy) return;
+    closeMenu();
+    globalThis.VisitEditor.open(model, result.ok ? result.lessons : [], (draft, date) => {
+      if (date) {
+        weekStart = visits.mondayOf(date);
+        view = 'all';
+        subjectFilter = '';
+      }
+      if (JSON.stringify(draft) !== JSON.stringify(model)) saveModel(draft);
+      else { render(); persist(); }
+    }, { focusId, date: weekStart || visits.today() });
   }
 
   async function generate(changed = false) {
@@ -415,6 +487,7 @@
     if (!button) return;
     if (button.dataset.view) selectView(button.dataset.view);
     if (button.dataset.settings) settings(button.dataset.settings, button.dataset.focusId);
+    if (button.hasAttribute('data-visit-editor')) editVisits(button.dataset.focusId);
     if (button.hasAttribute('data-subject')) {
       subjectFilter = subjectFilter === button.dataset.subject ? '' : button.dataset.subject;
       renderSubjects();
@@ -431,6 +504,19 @@
   $('teacher-filter').addEventListener('change', e => { teacherFilter = e.target.value; renderTable(); });
   $('class-filter').addEventListener('change', e => { classFilter = e.target.value; renderTable(); });
   $('room-filter').addEventListener('change', e => { roomFilter = e.target.value; renderTable(); });
+  $('base-week').addEventListener('click', () => changeWeek(''));
+  $('dated-week').addEventListener('click', () => changeWeek($('week-date').value || visits.today()));
+  $('week-date').addEventListener('change', e => {
+    if (e.target.value) changeWeek(e.target.value);
+    else syncWeekControls();
+  });
+  $('this-week').addEventListener('click', () => changeWeek(visits.today()));
+  for (const [id, offset] of [['prev-week', -7], ['next-week', 7]]) {
+    $(id).addEventListener('click', () => {
+      const date = visits.shiftDate(weekStart, offset);
+      if (date) changeWeek(date);
+    });
+  }
   $('show-locations').addEventListener('change', e => {
     showLocations = e.target.checked;
     persist();

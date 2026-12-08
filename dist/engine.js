@@ -3,6 +3,7 @@
 
   const DAYS = Object.freeze(['월', '화', '수', '목', '금']);
   const PERIODS = 8;
+  const visitCalendar = globalThis.TimetableVisits ?? (typeof require === 'function' ? require('./visits.js') : null);
   const SLOT_COUNT = DAYS.length * PERIODS;
   const dayCounts = Array.from({ length: 32 }, (_, mask) =>
     DAYS.reduce((count, _, day) => count + ((mask >> day) & 1), 0));
@@ -206,7 +207,12 @@
   }
 
   function validate(model) {
-    return validateFields(model) || roomCalendar(model).message || null;
+    return validateFields(model) || roomCalendar(model).message || validateVisits(model);
+  }
+
+  function validateVisits(model, lessons) {
+    if (model.visits === undefined) return null;
+    return visitCalendar ? visitCalendar.validate(model, lessons) : '기간 수업 모듈을 불러올 수 없습니다.';
   }
 
   function pairKey(classId, subjectId) {
@@ -250,7 +256,7 @@
   function fitsRoomRules(model, lessons) {
     if (validateFields(model) || !Array.isArray(lessons)) return false;
     const calendar = roomCalendar(model);
-    if (calendar.message) return false;
+    if (calendar.message || validateVisits(model, lessons)) return false;
     const requirements = new Map(model.requirements.map(req => [req.id, req]));
     for (const lesson of lessons) {
       const req = requirements.get(lesson?.requirementId);
@@ -284,6 +290,16 @@
     const rooms = new Map((model.rooms || []).map(room => [
       room.id, { ...resource(room, calendar.roomBusy.get(room.id)), available: new Set() }
     ]));
+    // The base timetable repeats every week, so a visit reserves its slot even for a single date.
+    for (const visit of model.visits || []) {
+      const resources = [teachers.get(visit.teacherId), classes.get(visit.classId), rooms.get(visit.roomId)];
+      for (const item of resources) {
+        if (item) {
+          item.busy[visit.slot] = 1;
+          item.hasVisit = true;
+        }
+      }
+    }
     const subjects = new Map(model.subjects.map(s => [s.id, s.name]));
     const pairs = new Map();
     const groups = [];
@@ -303,10 +319,12 @@
       const days = available.reduce((mask, s) => mask | (1 << (s >> 3)), 0);
       const capacity = model.spreadDays ? dayCounts[days] : available.length;
       if (req.hours > capacity) {
-        if (room || calendar.bookedClasses.has(req.classId)) {
+        const hasVisit = participants.some(item => item.hasVisit);
+        if (room || calendar.bookedClasses.has(req.classId) || hasVisit) {
           const factors = [teacher.name + ' 선생님·학급 가능 시간'];
           if (room) factors.push('특별실 ' + room.name + '의 사용 가능 시간');
           if (calendar.bookedClasses.has(req.classId)) factors.push('학급의 특별실 고정 사용');
+          if (hasVisit) factors.push('기간 수업');
           if (pair.only.length) factors.push('학년·과목별 지정 시간');
           if (model.spreadDays) factors.push('요일 분산');
           return { message: label + ' 수업은 주 ' + req.hours + '시간이 필요합니다. 적용 조건(' + factors.join(', ') +
@@ -519,8 +537,10 @@
     if (issue) return { ok: false, message: issue };
     const calendar = roomCalendar(model);
     if (calendar.message) return { ok: false, message: calendar.message };
+    const visitIssue = validateVisits(model);
+    if (visitIssue) return { ok: false, message: visitIssue };
     if (model.requirements.length === 0) {
-      if (model.rooms?.length) return { ok: true, lessons: [] };
+      if (model.rooms?.length || model.visits?.length) return { ok: true, lessons: [] };
       return { ok: false, message: '배정할 수업을 한 개 이상 추가해 주세요.' };
     }
     const deadline = Date.now() + 1400;

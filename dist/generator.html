@@ -8,8 +8,11 @@
   <link rel="icon" href="mark.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="settings.css">
+  <link rel="stylesheet" href="visit-editor.css">
+  <script defer src="visits.js"></script>
   <script defer src="engine.js"></script>
   <script defer src="settings.js"></script>
+  <script defer src="visit-editor.js"></script>
   <script defer src="zip.js"></script>
   <script defer src="hwpx.js"></script>
   <script defer src="xlsx.js"></script>
@@ -28,6 +31,7 @@
       <button class="nav-link" data-settings="teachers"><i data-icon="people"></i>전담 교사</button>
       <button class="nav-link" data-settings="classes"><i data-icon="school"></i>학급 관리</button>
       <button class="nav-link" data-settings="rooms"><i data-icon="room"></i>특별실 관리</button>
+      <button class="nav-link" data-visit-editor><i data-icon="calendar"></i>기간 수업</button>
       <button class="nav-link" data-settings="conditions"><i data-icon="sliders"></i>배정 조건</button>
     </nav>
     <div class="side-courses">
@@ -58,6 +62,19 @@
       </section>
       <section class="metrics" id="metrics" aria-label="편성 현황"></section>
       <section class="board" id="board" aria-labelledby="board-title">
+        <div class="week-scope">
+          <div class="week-mode" role="group" aria-label="조회 기간">
+            <button type="button" id="base-week" aria-pressed="true">기본 주간표</button>
+            <button type="button" id="dated-week" aria-pressed="false">날짜별 시간표</button>
+          </div>
+          <div class="week-navigation" id="week-navigation" role="group" aria-label="조회할 주 선택" hidden>
+            <button type="button" id="prev-week" aria-label="이전 주">이전 주</button>
+            <input type="date" id="week-date" aria-label="조회할 주의 날짜" min="0001-01-01" max="9999-12-31">
+            <button type="button" id="next-week" aria-label="다음 주">다음 주</button>
+            <button type="button" id="this-week">이번 주</button>
+          </div>
+          <button type="button" class="visit-shortcut" data-visit-editor>기간 수업 관리</button>
+        </div>
         <div class="view-bar" role="group" aria-label="시간표 보기">
           <button type="button" data-view="all" aria-pressed="true">전체 시간표</button>
           <button type="button" data-view="teacher" aria-pressed="false">전담교사별 시간표</button>
