@@ -10,7 +10,7 @@
   function weekday(iso) { return (new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7; }
   let activeDialog;
 
-  function open(model, baseLessons, onSave, { focusId, date } = {}) {
+  function open(model, baseLessons, onSave, { focusId, date, openRotation } = {}) {
     if (activeDialog?.open) activeDialog.close();
     const api = globalThis.TimetableVisits;
     const draft = structuredClone(model);
@@ -39,7 +39,7 @@
     dialog.innerHTML = `
       <header class="ve-head"><div><h2 id="visit-heading">기간 수업</h2><p>하루 수업이나 일정 기간 매주 반복되는 수업을 등록하세요.</p></div>
         <button type="button" class="ve-close" data-visit-action="cancel" aria-label="기간 수업 창 닫기">×</button></header>
-      <div class="ve-scroll"><div class="ve-layout"><aside class="ve-list" aria-label="기간 수업 목록"></aside><div class="ve-editor"></div></div></div>
+      <div class="ve-scroll">${openRotation ? '<div class="rot-entry"><span>여러 반에 정해진 차시만큼 수업하나요?</span><button type="button" data-visit-action="rotate">학급 순환 배정</button></div>' : ''}<div class="ve-layout"><aside class="ve-list" aria-label="기간 수업 목록"></aside><div class="ve-editor"></div></div></div>
       <footer class="ve-footer"><div class="ve-feedback" role="alert"></div><div class="ve-actions">
         <button type="button" data-visit-action="cancel">취소</button><button class="ve-primary" type="button" data-visit-action="save">저장</button></div></footer>`;
     const list = dialog.querySelector('.ve-list');
@@ -87,7 +87,7 @@
           <label>특별실<select data-visit-field="roomId">${option('', '미지정', f.roomId)}${entityOptions(draft.rooms || [], f.roomId)}</select></label>
         </div>
         <section class="ve-schedule" aria-label="수업 일정"><div class="ve-fields">
-          <label class="ve-wide">수업 방식<select data-visit-field="mode">${option('once','하루만', f.mode)}${option('weekly','기간 내 매주', f.mode)}</select></label>
+          <label class="ve-wide">수업 방식<select data-visit-field="mode" ${originals.get(f.id)?.rotationId ? 'disabled' : ''}>${option('once', originals.get(f.id)?.rotationId ? '학급 순환 · 개별 차시' : '하루만', f.mode)}${option('weekly','기간 내 매주', f.mode)}</select></label>
           <label>${once ? '수업 날짜' : '시작일'}<input type="date" data-visit-field="start" value="${escape(f.start)}" required></label>
           ${once ? '' : `<label>종료일<input type="date" data-visit-field="end" value="${escape(f.end)}" required></label>
             <label>수업 요일<select data-visit-field="day">${days.map((d, i) => option(i,d + '요일',f.day)).join('')}</select></label>`}
@@ -137,6 +137,7 @@
         const visit = { id: f.id, teacherId, role: f.role, title: f.title.trim(), classId: f.classId,
           start: f.start, end, slot: day * 8 + f.period };
         if (f.roomId) visit.roomId = f.roomId;
+        if (originals.get(f.id)?.rotationId) visit.rotationId = originals.get(f.id).rotationId;
         if (!api.firstDate(visit)) { issue(f, 'day', '선택한 기간에 수업 요일이 없습니다. 날짜 범위나 요일을 바꿔 주세요.'); return; }
         visits.push(visit);
       }
@@ -199,6 +200,12 @@
       if (!button) return;
       switch (button.dataset.visitAction) {
         case 'cancel': dialog.close(); break;
+        case 'rotate':
+          if (JSON.stringify(forms) === initialState || confirm('작성 중인 내용을 닫고 학급 순환 배정을 열까요?')) {
+            dialog.close();
+            openRotation();
+          }
+          break;
         case 'save': save(); break;
         case 'select':
           selected = forms.find(f => f.id === button.dataset.id);

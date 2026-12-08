@@ -516,6 +516,15 @@
               draft.visits = draft.visits.filter(visit => !removedVisits.has(visit));
             }
           }
+          if (draft.rotations && section !== 'subjects') {
+            for (const group of draft.rotations) {
+              if (section === 'rooms' && group.roomId === item.id) delete group.roomId;
+              if (section === 'classes') group.targets = group.targets.filter(t => t.classId !== item.id);
+            }
+            draft.rotations = draft.rotations.filter(g => g.targets.length && !(section === 'teachers' && g.teacherId === item.id));
+            const groups = new Set(draft.rotations.map(g => g.id));
+            for (const v of draft.visits || []) if (v.rotationId && !groups.has(v.rotationId)) delete v.rotationId;
+          }
           if (section === 'subjects') draft.timeRules = draft.timeRules.filter(rule => rule.subjectId !== item.id);
           if (section === 'classes') {
             if (draft.classBlocked) delete draft.classBlocked[item.id];

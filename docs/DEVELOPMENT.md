@@ -72,6 +72,8 @@ console.log(result.ok ? result.lessons : result.message);
 
 ## 저장, 조회, 파일 출력
 
+순환 계획은 `model.rotations`에 담당자, 기간, 가능 시간, 제외일과 반별 목표 차시를 저장한다. `dist/rotation.js`는 정규 수업 및 기존 기간 수업과 충돌하는 시간을 제외하고 학급별로 순서를 돌며 자리를 찾는다. 먼저 배정된 반을 다른 가용 시간으로 옮기면 목표를 채울 수 있는 경우에도 대응한다. 확정 차시는 `rotationId`가 있는 하루짜리 `model.visits`로 저장해 주차별 조회와 출력에 반영한다.
+
 생성기는 `localStorage`의 `sigan.timetable.v1` 키에 `{model, result, showLocations, weekStart}`를 저장한다. `weekStart`는 주차 조회의 월요일을 뜻하고 비어 있으면 기본 주간표를 연다. 복원 시 `validSavedLessons`가 수업 시수와 참조, 교사·학급·특별실 중복, 불가 시간, 요일 분산, 학년·과목 시간 조건과 기간 수업 충돌을 확인한다. 설정을 저장해도 기존 시간표가 유효하면 배치를 유지한다. 다른 포트나 배포 주소로 옮겨 테스트할 때는 해당 주소의 저장 상태에서 시작한다.
 
 `app.js`의 `buildTables`가 화면과 내보내기에 사용할 주간표를 만든다. 각 표의 `rows`는 교시 순서이고, 한 행의 `cells`는 월~금 다섯 배열이다. 각 요일 배열에는 동시에 열리는 모든 수업의 `subject`, `teacher`, `className`이 들어간다.

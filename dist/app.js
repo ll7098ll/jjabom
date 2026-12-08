@@ -424,10 +424,10 @@
     }
   }
 
-  function editVisits(focusId) {
+  function editVisits(focusId, editor = globalThis.VisitEditor) {
     if (busy) return;
     closeMenu();
-    globalThis.VisitEditor.open(model, result.ok ? result.lessons : [], (draft, date) => {
+    editor.open(model, result.ok ? result.lessons : [], (draft, date) => {
       if (date) {
         weekStart = visits.mondayOf(date);
         view = 'all';
@@ -435,7 +435,7 @@
       }
       if (JSON.stringify(draft) !== JSON.stringify(model)) saveModel(draft);
       else { render(); persist(); }
-    }, { focusId, date: weekStart || visits.today() });
+    }, { focusId, date: weekStart || visits.today(), openRotation: () => editVisits(undefined, globalThis.RotationEditor) });
   }
 
   async function generate(changed = false) {
@@ -488,6 +488,7 @@
     if (button.dataset.view) selectView(button.dataset.view);
     if (button.dataset.settings) settings(button.dataset.settings, button.dataset.focusId);
     if (button.hasAttribute('data-visit-editor')) editVisits(button.dataset.focusId);
+    if (button.hasAttribute('data-rotation-editor')) editVisits(undefined, globalThis.RotationEditor);
     if (button.hasAttribute('data-subject')) {
       subjectFilter = subjectFilter === button.dataset.subject ? '' : button.dataset.subject;
       renderSubjects();
