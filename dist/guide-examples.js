@@ -8,15 +8,11 @@
     </figure>`;
   }
 
-  const register = paper('등록 목록', `
-    <div class="ge-register">
-      <div><p class="ge-label">과목</p>
-        <ul><li><span class="ge-subject ge-english">영어</span></li><li><span class="ge-subject ge-music">음악</span></li></ul>
-      </div>
-      <div><p class="ge-label">학급</p>
-        <ul><li>3학년 1반</li><li>4학년 1반</li></ul>
-      </div>
-    </div>`);
+  const register = paper('학년별 학급 수', `
+    <ul class="ge-grades" aria-label="학년별 전체 학급 수 예시">
+      ${[2, 2, 4, 3, 2, 2].map((count, i) => `<li><span>${i + 1}학년</span><strong>${count}개 반</strong></li>`).join('')}
+    </ul>
+    <p class="ge-register-subjects">등록 과목 <span class="ge-subject ge-english">영어</span><span class="ge-subject ge-music">음악</span></p>`);
 
   const assign = paper('김서연 선생님의 담당 수업', `
     <table class="ge-assignment" aria-label="학급과 담당 과목 및 주당 시수">

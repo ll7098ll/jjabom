@@ -4,7 +4,7 @@ const { test } = require('node:test');
 const assert = require('node:assert/strict');
 require('../dist/engine.js');
 
-const { defaultModel, generate, validate, fitsTimeRules, fitsRoomRules } = globalThis.TimetableEngine;
+const { defaultModel, generate, validate, gradeOf, classesToAdd, fitsTimeRules, fitsRoomRules } = globalThis.TimetableEngine;
 const req = (id, classId, teacherId, subjectId) => ({ id, classId, teacherId, subjectId, hours: 1 });
 const rule = (id, mode, slots, hours) => ({ id, grade: 3, subjectId: 'english', mode, slots, hours });
 
@@ -21,6 +21,40 @@ function model() {
     periods: 2, spreadDays: false, classBlocked: {}
   };
 }
+
+test('학년별 목표에서 기존 학급과 이름을 유지하고 비어 있는 작은 반 번호부터 채운다', () => {
+  const existing = Object.freeze([
+    { id: 'seed', grade: 3, name: '햇살반' },
+    { id: 'two', name: ' ０３ － ０２ ' },
+    { id: 'four', name: '3학년 004반' },
+    { id: 'custom', grade: 4, name: '3-01' },
+    { id: 'short', grade: 4, name: '02반' }
+  ].map(Object.freeze));
+  const counts = Object.freeze([1, 0, 5, 3, 0, 0]);
+  const additions = classesToAdd(existing, counts);
+  assert.deepEqual(additions, [
+    { grade: 1, name: '1학년 1반' },
+    { grade: 3, name: '3학년 3반' }, { grade: 3, name: '3학년 5반' },
+    { grade: 4, name: '4학년 1반' }
+  ]);
+  assert.equal(gradeOf(existing[1]), 3);
+  assert.equal(gradeOf(existing[3]), 4);
+  assert.deepEqual(classesToAdd([...existing, ...additions], counts), []);
+  assert.deepEqual(classesToAdd(existing, [0, 0, 1, 0, 0, 0]), []);
+});
+
+test('학년 수와 학급 수를 검증하고 0부터 99까지 허용한다', () => {
+  const sizes = [0, 0, 0, 0, 0, 99];
+  const additions = classesToAdd([], sizes);
+  assert.equal(additions.length, 99);
+  assert.deepEqual(additions[98], { grade: 6, name: '6학년 99반' });
+  for (const invalid of [null, [], [0, 0, 0, 0, 0], Array(6), [0, 0, 0, 0, 0, 0, 0]]) {
+    assert.throws(() => classesToAdd([], invalid), RangeError);
+  }
+  for (const invalid of [-1, 0.5, 100, Infinity, NaN, '1', null]) {
+    assert.throws(() => classesToAdd([], [0, 0, 0, 0, 0, invalid]), RangeError);
+  }
+});
 
 test('각 반의 영어를 지정 시간에만 배정하고, 담당 교사를 합쳐 반마다 최소 시수를 채운다', () => {
   const m = model();

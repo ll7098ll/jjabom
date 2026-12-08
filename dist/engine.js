@@ -41,11 +41,46 @@
     return Number.isInteger(grade) && grade >= 1 && grade <= 6;
   }
 
+  const gradePrefix = /^0*([1-6])(?:학년|[-–—](?=\d))(\d+)?/;
+
+  function normalizedClassName(name) {
+    return String(name ?? '').normalize('NFKC').replace(/\s/g, '');
+  }
+
   function gradeOf(cls) {
     if (!cls) return null;
     if (cls.grade != null) return validGrade(cls.grade) ? cls.grade : null;
-    const match = /^\s*([1-6])\s*(?:학년|[-–—]\s*\d+)/.exec(cls.name || '');
+    const match = gradePrefix.exec(normalizedClassName(cls.name));
     return match ? Number(match[1]) : null;
+  }
+
+  function classesToAdd(classes, counts) {
+    if (!Array.isArray(classes)) throw new TypeError('기존 학급 목록을 확인해 주세요.');
+    if (!Array.isArray(counts) || counts.length !== 6 ||
+        !Array.from(counts).every(n => Number.isSafeInteger(n) && n >= 0 && n <= 99)) {
+      throw new RangeError('1~6학년의 학급 수를 각각 0~99 사이의 정수로 입력해 주세요.');
+    }
+    const totals = Array(6).fill(0);
+    const used = Array.from({ length: 6 }, () => new Set());
+    for (const cls of classes) {
+      const grade = gradeOf(cls);
+      if (grade) totals[grade - 1]++;
+      const name = normalizedClassName(cls?.name);
+      const numbered = gradePrefix.exec(name);
+      // An explicit grade controls the count; the visible name reserves its own grade and number.
+      if (numbered?.[2]) used[Number(numbered[1]) - 1].add(Number(numbered[2]));
+      else if (grade && /^\d+반$/.test(name)) used[grade - 1].add(Number(name.slice(0, -1)));
+    }
+    const additions = [];
+    for (let i = 0; i < counts.length; i++) {
+      let number = 1;
+      for (let total = totals[i]; total < counts[i]; total++) {
+        while (used[i].has(number)) number++;
+        additions.push({ grade: i + 1, name: (i + 1) + '학년 ' + number + '반' });
+        number++;
+      }
+    }
+    return additions;
   }
 
   function validSlots(slots) {
@@ -502,5 +537,5 @@
     return { ok: false, message: '제한 시간 안에 시간표를 찾지 못했습니다. 다시 생성하거나 수업 조건을 조정해 주세요.' };
   }
 
-  globalThis.TimetableEngine = Object.freeze({ defaultModel, generate, validate, gradeOf, fitsTimeRules, fitsRoomRules, DAYS, PERIODS });
+  globalThis.TimetableEngine = Object.freeze({ defaultModel, generate, validate, gradeOf, classesToAdd, fitsTimeRules, fitsRoomRules, DAYS, PERIODS });
 })();

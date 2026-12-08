@@ -124,6 +124,15 @@ body:has(.tts-dialog[open]) { overflow: hidden; }
 .tts-switch input:checked + span::after { left: 21px; }
 .tts-switch input:focus-visible + span { outline: 3px solid #8174df; outline-offset: 3px; }
 .tts-grade-field { margin-top: 12px; }
+.tts-grade-counts { padding: 17px 23px 19px; border-bottom: 1px solid var(--tts-border); }
+.tts-grade-counts .tts-section-head { flex-wrap: wrap; margin: 0; }
+.tts-count-inputs { display: grid; grid-template-columns: repeat(6,minmax(0,1fr)); gap: 9px; margin-top: 12px; }
+.tts-count-inputs input[aria-invalid="true"] { border-color: #a32540; }
+.tts-count-inputs input[readonly] { color: var(--tts-muted); background: #f7f7fb; }
+.tts-class-editor .tts-list-items { max-height: 25rem; overflow-y: auto; }
+.tts-empty-class-list { padding: 16px 23px; }
+.tts-dialog .tts-empty-class-list .tts-btn { display: inline-flex; align-items: center; gap: 6px; }
+.tts-empty-class-list svg { width: 15px; height: 15px; }
 .tts-rule-section { padding: 18px 0 12px; border-top: 1px solid var(--tts-border); }
 .tts-rules { display: grid; gap: 9px; margin-top: 14px; }
 .tts-rules:empty { margin-top: 0; }
@@ -159,6 +168,10 @@ body:has(.tts-dialog[open]) { overflow: hidden; }
   .tts-dialog .tts-list-item, .tts-dialog .tts-list-add { width: auto; max-width: 100%; padding: 7px 9px; min-height: 34px; border-radius: 6px; font-size: .83rem; }
   .tts-dialog .tts-list-add { margin: 0; }
   .tts-detail, .tts-condition-body { padding: 15px; }
+  .tts-grade-counts, .tts-empty-class-list { padding: 14px; }
+  .tts-count-inputs { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 9px; }
+  .tts-class-editor .tts-list-items { display: flex; gap: 5px; overflow: auto; max-width: 100%; padding: 3px; }
+  .tts-class-editor .tts-list-item { flex-shrink: 0; max-width: 100%; }
   .tts-condition-body { padding-top: 0; }
   .tts-condition { gap: 12px; }
   .tts-rule-form { padding: 11px 9px; gap: 11px; }

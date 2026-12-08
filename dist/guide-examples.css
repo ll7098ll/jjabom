@@ -23,11 +23,11 @@
 .guide-example .ge-caption strong { font-size: .96rem; font-weight: 720; line-height: 1.35; }
 .guide-example .ge-example-label { flex: none; font-size: .75rem; font-weight: 620; color: #665b83; }
 .guide-example .ge-content { padding: 15px 16px 17px; }
-.guide-example .ge-label { color: #716b80; font-size: .85rem; font-weight: 640; }
-.guide-example .ge-register { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
-.guide-example .ge-register > div { min-width: 0; padding: 12px; border: 1px solid #e6e3ed; border-radius: 8px; }
-.guide-example .ge-register ul { display: grid; gap: 7px; margin-top: 9px; }
-.guide-example .ge-register li { display: flex; align-items: center; min-height: 25px; font-size: .91rem; }
+.guide-example .ge-grades { display:grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap:7px; }
+.guide-example .ge-grades li { display:grid; gap:3px; padding:7px 4px; text-align:center; background:#f8f7fc; border:1px solid #e8e3f0; border-radius:6px; }
+.guide-example .ge-grades li span { font-size:.81rem; color:#6a637a; }
+.guide-example .ge-grades li strong { color:#51476b; font-size:.95rem; }
+.guide-example .ge-register-subjects { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:12px; color:#625b70; font-size:.86rem; }
 .guide-example .ge-subject { display: inline-flex; gap: 5px; align-items: center; border-radius: 4px; padding: 3px 8px; font-size: .86rem; font-weight: 660; line-height: 1.35; white-space: nowrap; color: var(--ge-ink); background: var(--ge-tint); }
 .guide-example .ge-subject::before { content: ""; width: 6px; height: 6px; border-radius: 2px; background: var(--ge-dot); }
 .guide-example .ge-english { --ge-ink: #2b5d50; --ge-tint: #e4f3ed; --ge-dot: #68b298; }
@@ -61,9 +61,7 @@
   .guide-example .ge-caption { padding: 8px 10px; }
   .guide-example .ge-caption strong { font-size: .87rem; }
   .guide-example .ge-content { padding: 9px 10px 11px; }
-  .guide-example .ge-register { gap: 6px; }
-  .guide-example .ge-register > div { padding: 8px; }
-  .guide-example .ge-register li, .guide-example .ge-assignment { font-size: .84rem; }
+  .guide-example .ge-assignment { font-size: .84rem; }
   .guide-example .ge-assignment th, .guide-example .ge-assignment td { padding-inline: 1px; }
   .guide-example .ge-assignment tr > :first-child { width: 36%; }
   .guide-example .ge-assignment tr > :last-child { width: 32%; }

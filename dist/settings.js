@@ -4,7 +4,7 @@
   const sections = {
     subjects: { title: '과목 및 수업 배정', singular: '과목', description: '과목마다 수업을 맡을 교사와 학급별 주당 시수를 정하세요.' },
     teachers: { title: '교사 관리', singular: '교사', description: '교사별 담당 학급과 과목, 주당 시수, 수업 불가 시간을 관리하세요.' },
-    classes: { title: '학급 관리', singular: '학급', description: '시간표에 포함할 학급과 학급별 수업 불가 시간을 관리하세요.' },
+    classes: { title: '학급 관리', singular: '학급', description: '학년별로 학급을 등록하고, 개별 학급의 이름과 수업 불가 시간을 정하세요.' },
     rooms: { title: '특별실 관리', singular: '특별실', description: '특별실별 수업 장소, 매주 고정 사용 일정과 사용 불가 시간을 정하세요.' },
     conditions: { title: '배정 조건', description: '하루 교시 수와 수업 분산, 학년·과목별 배정 시간을 정하세요.' }
   };
@@ -77,7 +77,7 @@
         <div class="tts-list-items">${items.map(item => `<button type="button" data-do="select" data-id="${escape(item.id)}" class="tts-list-item" aria-pressed="${selectedId === item.id}">
           ${section === 'subjects' ? `<span class="tts-dot" data-color="${colorOf(item)}"></span>` : icon(sectionIcons[section])}
           <span class="tts-item-name">${escape(item.name) || '이름 없음'}</span></button>`).join('')}</div>
-        <button type="button" class="tts-list-add" data-do="add">${icon('plus')}${meta.singular} 추가</button></div>`;
+        <button type="button" class="tts-list-add" data-do="add">${icon('plus')}${section === 'classes' ? '이름으로 추가' : meta.singular + ' 추가'}</button></div>`;
     }
 
     function roomOptions(value) {
@@ -255,8 +255,44 @@
         <label class="tts-switch"><input id="tts-spread" data-spread type="checkbox" role="switch" aria-describedby="tts-spread-desc" ${draft.spreadDays ? 'checked' : ''}><span aria-hidden="true"></span></label></section>${ruleSection()}</div>`;
     }
 
+    function gradeCountPanel() {
+      return `<section class="tts-grade-counts" aria-labelledby="tts-count-title">
+        <div class="tts-section-head"><h3 id="tts-count-title">학년별 학급 수</h3><span class="tts-metadata" data-count-summary role="status"></span></div>
+        <p id="tts-count-help" class="tts-help">학년마다 필요한 전체 학급 수를 0~99개로 입력하세요. 설정을 저장하면 부족한 반만 추가합니다. 빈칸은 현재 학급 수를 유지합니다.</p>
+        <div class="tts-count-inputs">${grades.map(grade => `<label class="tts-field"><span>${grade}학년</span><input type="number" min="0" max="99" step="1" inputmode="numeric" data-grade-count="${grade}" aria-label="${grade}학년 학급 수" aria-describedby="tts-count-help"></label>`).join('')}</div>
+      </section><div class="tts-class-editor"></div>`;
+    }
+
+    function syncGradeCounts() {
+      const actual = grades.map(() => 0);
+      for (const cls of draft.classes) {
+        const grade = globalThis.TimetableEngine.gradeOf(cls);
+        if (grade) actual[grade - 1]++;
+      }
+      let additions = 0;
+      for (const input of body.querySelectorAll('[data-grade-count]')) {
+        const current = actual[Number(input.dataset.gradeCount) - 1];
+        input.dataset.current = String(current);
+        input.readOnly = current > 99 && !input.hasAttribute('data-edited');
+        if (input.readOnly) input.title = '99개를 넘는 학년은 학급 목록에서 개별 편집할 수 있습니다.';
+        else input.removeAttribute('title');
+        if (!input.hasAttribute('data-edited')) input.value = String(current);
+        if (input.validity.valid && input.value) additions += Math.max(0, input.valueAsNumber - current);
+      }
+      body.querySelector('[data-count-summary]').textContent = additions ? `저장 시 ${additions}개 학급 추가` : `등록된 학급 ${draft.classes.length}개`;
+    }
+
     function render() {
       feedback.textContent = '';
+      if (section === 'classes') {
+        if (!body.querySelector('.tts-class-editor')) body.innerHTML = gradeCountPanel();
+        // Keep the numeric inputs mounted while another class is selected, renamed or deleted.
+        body.querySelector('.tts-class-editor').innerHTML = items.length
+          ? `<div class="tts-split">${entityList()}${itemDetail(selected())}</div>`
+          : `<div class="tts-empty-class-list"><button class="tts-btn" type="button" data-do="add">${icon('plus')}이름으로 추가</button></div>`;
+        syncGradeCounts();
+        return;
+      }
       body.innerHTML = section === 'conditions' ? conditionSettings() : `<div class="tts-split">${entityList()}${itemDetail(selected())}</div>`;
     }
     function ruleElement(id) {
@@ -331,29 +367,55 @@
           return;
         }
       }
-      const error = globalThis.TimetableEngine?.validate?.(draft);
+      const result = { ...draft };
+      if (section === 'classes') {
+        const counts = [];
+        for (const input of body.querySelectorAll('[data-grade-count]')) {
+          if (input.hasAttribute('data-edited') && !input.validity.valid) {
+            feedback.textContent = `${input.dataset.gradeCount}학년 학급 수에 0부터 99까지의 정수를 입력해 주세요.`;
+            input.setAttribute('aria-invalid', 'true');
+            input.focus();
+            return;
+          }
+          counts.push(input.readOnly || input.value === '' ? 0 : input.valueAsNumber);
+        }
+        const toAdd = globalThis.TimetableEngine.classesToAdd(draft.classes, counts);
+        if (toAdd.length) result.classes = draft.classes.concat(toAdd.map(cls => ({ ...cls, id: newId() })));
+      }
+      const error = globalThis.TimetableEngine?.validate?.(result);
       if (error) {
         feedback.textContent = error;
         return;
       }
-      const result = { ...draft };
       if (!Object.hasOwn(model, 'timeRules') && !result.timeRules.length) delete result.timeRules;
       if (!Object.hasOwn(model, 'rooms') && !result.rooms.length) delete result.rooms;
       onSave(result);
       dialog.close();
     }
 
+    dialog.addEventListener('focusin', event => {
+      if (event.target.matches('[data-grade-count]:not([readonly])')) event.target.select();
+    });
+
     dialog.addEventListener('input', event => {
       const input = event.target;
       const item = selected();
       feedback.textContent = '';
-      if (input.matches('[data-name]') && item) {
+      if (input.matches('[data-grade-count]')) {
+        input.toggleAttribute('data-edited', input.value === '' || input.valueAsNumber !== Number(input.dataset.current));
+        input.removeAttribute('aria-invalid');
+        syncGradeCounts();
+      } else if (input.matches('[data-name]') && item) {
         item.name = input.value;
         body.querySelector('.tts-list-item[aria-pressed="true"] .tts-item-name').textContent = item.name || '이름 없음';
-        if (section === 'classes') body.querySelector('[data-class-grade] option').textContent = autoGradeLabel(item);
+        if (section === 'classes') {
+          body.querySelector('[data-class-grade] option').textContent = autoGradeLabel(item);
+          syncGradeCounts();
+        }
       } else if (input.matches('[data-class-grade]')) {
         if (input.value) item.grade = Number(input.value);
         else delete item.grade;
+        syncGradeCounts();
       } else if (input.matches('[data-room-candidate]')) {
         body.querySelector('[data-do="assign-room"]').disabled = !input.value;
       } else if (input.matches('[data-room-for]')) {
@@ -573,6 +635,7 @@
     document.body.append(dialog);
     activeDialog = dialog;
     dialog.showModal();
+    if (section === 'classes' && !focusId) body.querySelector('[data-grade-count]:not([readonly])')?.focus({ preventScroll: true });
   }
   globalThis.TimetableSettings = { open };
 })();

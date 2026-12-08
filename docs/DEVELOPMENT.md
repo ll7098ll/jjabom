@@ -27,6 +27,8 @@ python -m http.server 8000 --bind 127.0.0.1 --directory dist
 
 ## 편성 모델과 슬롯 번호
 
+학급 관리의 숫자 입력은 학년별 총 학급 수다. `classesToAdd(classes, counts)`는 기존 학급의 명시 학년 또는 이름에서 읽은 학년을 기준으로 부족한 반만 반환한다. 편집 화면은 새 반에만 ID를 부여하므로 기존 수업과 특별실 고정 사용이 참조하는 학급 ID가 유지된다.
+
 | 필드 | 의미 |
 | --- | --- |
 | `classes`, `teachers`, `subjects` | 각 항목은 고유한 문자열 `id`와 `name`을 갖는다. 학급의 `grade`는 선택 항목이며 1~6학년을 지원한다. 교사의 `blocked`와 학급별 `classBlocked[classId]`는 수업 불가 슬롯 목록이다. |
