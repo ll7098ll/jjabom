@@ -12,7 +12,7 @@
 ![JavaScript](https://img.shields.io/badge/JavaScript-Vanilla-F7DF1E?style=flat-square&logo=javascript&logoColor=222222)
 ![문서 형식](https://img.shields.io/badge/Export-HWPX%20%2B%20XLSX-4B806E?style=flat-square)
 
-[🌐 메인 페이지](https://ll7098ll.github.io/timetable-studio/) · [🗓️ 시간표 만들기](https://ll7098ll.github.io/timetable-studio/generator.html) · [📖 교사용 안내서](docs/USER_GUIDE.md) · [🛠️ 개발 안내](docs/DEVELOPMENT.md)
+[🌐 라이브 앱](https://ll7098ll.github.io/timetable-studio/) · [✨ 핵심 기능](#-핵심-기능) · [🔄 편성과 저장 흐름](#-편성과-저장-흐름) · [🚀 로컬 실행](#-로컬-실행과-검증) · [📚 상세 문서](#-상세-문서)
 
 </div>
 
@@ -23,21 +23,25 @@
 <table>
   <tr>
     <td width="50%" valign="top">
-      <strong>한 교사에게 여러 학년·과목 배정</strong><br><br>
+      <img src="./docs/assets/icons/f1.svg" width="32" align="left" hspace="10" alt="복수 학년·과목 배정" />
+      <strong>한 교사에게 여러 학년·과목 배정</strong><br/><br/>
       한 선생님에게 3학년 1반 영어 주 2차시와 4학년 1반 음악 주 1차시를 각각 등록할 수 있습니다. 편성할 때 교사와 학급의 수업이 같은 교시에 겹치는지 확인합니다.
     </td>
     <td width="50%" valign="top">
-      <strong>학년·과목별 요일과 교시 지정</strong><br><br>
+      <img src="./docs/assets/icons/f2.svg" width="32" align="left" hspace="10" alt="학년·과목별 요일·교시 조건" />
+      <strong>학년·과목별 요일과 교시 지정</strong><br/><br/>
       3학년 영어는 화·목 1~2교시에만 배정하거나, 4학년 과학은 각 반이 금요일에 최소 1차시 듣도록 정할 수 있습니다. 교사 출장이나 학급 행사 시간도 제외할 수 있습니다.
     </td>
   </tr>
   <tr>
-    <td valign="top">
-      <strong>전체·전담교사별·반별 조회</strong><br><br>
+    <td width="50%" valign="top">
+      <img src="./docs/assets/icons/f3.svg" width="32" align="left" hspace="10" alt="전체·전담교사별·반별 조회" />
+      <strong>전체·전담교사별·반별 조회</strong><br/><br/>
       전체 시간표에서 같은 교시에 진행되는 수업을 함께 보세요. 교사나 반을 선택하면 해당 주간표로 전환되고, 인쇄에도 현재 선택이 반영됩니다.
     </td>
-    <td valign="top">
-      <strong>한글·엑셀로 전체 다운로드</strong><br><br>
+    <td width="50%" valign="top">
+      <img src="./docs/assets/icons/f4.svg" width="32" align="left" hspace="10" alt="한글·엑셀 전체 다운로드" />
+      <strong>한글·엑셀로 전체 다운로드</strong><br/><br/>
       한글 파일 하나에는 편집 가능한 표가, 엑셀 파일 하나에는 전체·교사별·반별 시트가 들어갑니다. 특정 반을 조회하고 있어도 두 파일에는 학교 전체 시간표가 담깁니다.
     </td>
   </tr>
@@ -59,7 +63,7 @@
 
 ![월요일부터 금요일까지 1~6교시에 영어·음악·과학·체육 수업을 배치한 예시 전체 시간표](docs/assets/weekly-timetable.png)
 
-## 🏗️ 편성과 저장 흐름
+## 🔄 편성과 저장 흐름
 
 ```mermaid
 flowchart LR
