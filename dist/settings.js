@@ -272,7 +272,7 @@
     }
     function conditionSettings() {
       return `<div class="tts-condition-body"><section class="tts-condition">${draft.integration ?
-        `<div><h3>학년별 배정 가능 교시</h3><p>학교 기본정보의 월~금 교시 수와 해당 학기 학년 기본시간표의 교과를 적용합니다. 정규 전담 편성은 1~8교시를 지원합니다.</p>
+        `<div><h3>학년별 배정 가능 교시</h3><p>학교 기본정보의 월~금 교시 수를 적용합니다. 다른 교과가 이미 배정된 교시는 제외합니다. 정규 전담 편성은 1~8교시를 지원합니다.</p>
           ${Object.entries(draft.integration.grades).map(([g,data])=>`<p>${escape(g)}학년 · ${data.hours.map((n,i)=>days[i]+' '+escape(n)).join(' / ')}</p>`).join('')}</div>` :
         `<div><h3><label for="tts-periods">하루 교시 수</label></h3><p>월요일부터 금요일까지 같은 교시 수를 적용합니다.</p></div>
         <select id="tts-periods" data-periods>${Array.from({ length: 8 }, (_, i) => `<option value="${i + 1}" ${i + 1 === draft.periods ? 'selected' : ''}>${i + 1}교시</option>`).join('')}</select>`}</section>

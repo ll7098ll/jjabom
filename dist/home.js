@@ -47,14 +47,18 @@
   }
 
   const guides = [
-    { id: 'register', title: '과목과 학급 등록',
-      body: '학교 기본정보에서 1~6학년의 학급 수와 요일별 교시 수를 입력하세요. 학사일정에서 방학과 행사를 정한 다음 전담시간표에서 담당 수업을 배정하세요.' },
-    { id: 'assign', title: '담당 수업 배정',
-      body: '전담시간표의 ‘전담 교사’에서 학급별 과목과 주당 시수를 정하고, 필요하면 특별실을 지정하세요. 정해진 기간만 들어가는 강사 수업은 ‘기간 수업’에서 등록하세요.' },
-    { id: 'rules', title: '배정 조건 설정',
-      body: '‘배정 조건’에서 3학년 영어를 고르고 화·목요일 1~2교시를 선택하세요. ‘선택 시간에만 배정’을 적용하면 그 네 칸 안에서 영어 수업을 편성해요.' },
-    { id: 'export', title: '조회와 다운로드',
-      body: '‘날짜별 시간표’에서 주를 고르면 그 주의 기간 수업도 보여요. 전체·교사·학급·특별실별 주간표를 한글 표나 엑셀 시트로 내려받으세요.' }
+    { id: 'register', page: 'school', title: '올해 운영할 반과 교시를 입력해요',
+      body: '학교 기본정보에서 학년도와 학교명을 정하고, 학년별 학급 수와 월~금 마지막 교시를 입력하세요. ‘저장하고 학사일정 열기’를 누르면 같은 학년도의 달력으로 이어져요.' },
+    { id: 'calendar-guide', page: 'calendar', title: '한 반의 체험학습을 달력에 반영해요',
+      body: '학기와 방학을 정한 뒤 체험학습 날짜에 일정을 추가하세요. 적용 범위를 ‘학급 선택’으로 두고 반과 대체할 교시·과목을 고르면 저장 전에 시수 변동을 확인할 수 있어요.' },
+    { id: 'hours-guide', page: 'hours', title: '학기 목표와 시간표에 배정된 시수를 비교해요',
+      body: '교과별 시수표에서 학년과 학기를 고르세요. 목표 68차시와 편성 67차시의 차이는 −1차시예요. 과목을 누르면 날짜별 근거가 열려요. 3~6학년은 ‘학교자율시간 추가’에서 운영할 과목이나 활동을 입력할 수 있어요.' },
+    { id: 'assign', page: 'generator', title: '전담교사가 맡을 수업을 배정해요',
+      body: '전담시간표에서 편성 학기를 고르고 ‘교사·담당 수업’을 여세요. 교사마다 담당 반, 과목, 주당 차시와 사용할 특별실을 정해요. 일정한 기간에만 방문하는 강사의 수업은 ‘기간 수업’에 입력하세요.' },
+    { id: 'rules', page: 'generator', title: '가능한 시간 안에서 초안을 만들어요',
+      body: '예를 들어 3학년 영어가 화·목 1~2교시에만 가능하면 ‘배정 조건’에서 네 칸을 고르고 ‘선택 시간에만 배정’을 적용하세요. ‘시간표 생성’ 후 ‘학기 시수 미리보기’로 검토하고 학사일정에 적용해요.' },
+    { id: 'export', page: 'export', title: '나눠 줄 표와 이어서 편집할 자료를 준비해요',
+      body: '학사 화면의 ‘내보내기’에서 자료와 대상을 고른 뒤 미리 보고 한글·엑셀로 받으세요. 전담시간표는 ‘현재 표 출력’으로 선택한 표를 받아요. 다른 기기에서 편성하려면 학교 기본정보의 ‘학년도 백업 저장’으로 JSON을 받으세요.' }
   ];
 
   const carousel = document.getElementById('slides');
@@ -62,18 +66,23 @@
   const previous = document.getElementById('guide-previous');
   const next = document.getElementById('guide-next');
   const chapterLinks = document.querySelectorAll('.chapters a');
+  const homeTitle = document.title;
+  const guideNav = document.querySelector('[data-guide-nav]');
 
   function showGuide() {
     const hash = location.hash.slice(1);
     const index = guides.findIndex(guide => guide.id === hash);
     carousel.hidden = index < 0;
+    document.title = index < 0 ? homeTitle : '짜봄 · '+guides[index].title;
+    if (index < 0) guideNav.removeAttribute('aria-current');
+    else guideNav.setAttribute('aria-current','page');
     for (const link of chapterLinks) {
       if (link.hash === location.hash) link.setAttribute('aria-current', 'step');
       else link.removeAttribute('aria-current');
     }
     if (index < 0) return;
     const guide = guides[index];
-    document.getElementById('slide-topic').textContent = '전담시간표 사용법';
+    for (const link of carousel.querySelectorAll('[data-guide-page]')) link.hidden = link.dataset.guidePage !== guide.page;
     document.getElementById('slide-title').textContent = guide.title;
     document.getElementById('slide-body').textContent = guide.body;
     document.getElementById('guide-count').textContent = (index + 1) + ' / ' + guides.length;

@@ -373,7 +373,7 @@
           ruleId:(model.timeRules || []).find(rule => rule.mode === 'only' && rule.grade === grades.get(req.classId) && rule.subjectId === req.subjectId)?.id};
         if (req.consecutive) return {conflict, message:label+' 수업을 주 '+req.hours+'차시, 2차시씩 연속으로 배정할 수 없습니다. 같은 날 연이어 가능한 두 교시를 확인하세요.'};
         if (model.integration) return { conflict, message: label + ' 수업은 주 ' + req.hours + '차시가 필요하지만 배정할 수 있는 시간은 최대 ' + capacity +
-          '차시입니다. 학년별 요일 시수와 학년 기본시간표에서 다른 교과가 고정된 칸, 교사·특별실의 가능 시간을 확인하세요.' };
+          '차시입니다. 학년별 요일 시수, 다른 교과가 이미 배정된 교시, 교사·특별실의 가능 시간을 확인하세요.' };
         const hasVisit = participants.some(item => item.hasVisit);
         if (room || calendar.bookedClasses.has(req.classId) || hasVisit) {
           const factors = [teacher.name + ' 선생님·학급 가능 시간'];

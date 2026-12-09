@@ -23,7 +23,7 @@
   function border(id, edges, fill) {
     const style = edges ? 'SOLID' : 'NONE';
     const sides = ['leftBorder', 'rightBorder', 'topBorder', 'bottomBorder']
-      .map(side => '<hh:' + side + ' type="' + style + '" width="0.12 mm" color="#A6B8BC"/>').join('');
+      .map(side => '<hh:' + side + ' type="' + style + '" width="0.12 mm" color="#C9BDC2"/>').join('');
     const brush = fill ? '<hc:fillBrush><hc:winBrush faceColor="' + fill + '" hatchColor="#999999" alpha="0"/></hc:fillBrush>' : '';
     return '<hh:borderFill id="' + id + '" threeD="0" shadow="0" centerLine="NONE" breakCellSeparateLine="0">' +
       '<hh:slash type="NONE" Crooked="0" isCounter="0"/><hh:backSlash type="NONE" Crooked="0" isCounter="0"/>' +
@@ -57,10 +57,10 @@
     return XML + '<hh:head ' + namespaces + ' version="1.4" secCnt="1">' +
       '<hh:beginNum page="1" footnote="1" endnote="1" pic="1" tbl="1" equation="1"/><hh:refList>' +
       '<hh:fontfaces itemCnt="7">' + fonts + '</hh:fontfaces><hh:borderFills itemCnt="4">' +
-      border(1, false) + border(2, true) + border(3, true, '#DCEBE8') + border(4, true, '#F0F5F4') +
+      border(1, false) + border(2, true) + border(3, true, '#EBCFD9') + border(4, true, '#FAEBF0') +
       '</hh:borderFills><hh:charProperties itemCnt="5">' +
-      charStyle(0, 1000, '#253C40', false) + charStyle(1, 2000, '#183F42', true) +
-      charStyle(2, 950, '#475E60', false) + charStyle(3, 1050, '#214D4D', true) + charStyle(4, 1050, '#253C40', true) +
+      charStyle(0, 1000, '#23232A', false) + charStyle(1, 2000, '#832044', true) +
+      charStyle(2, 950, '#565761', false) + charStyle(3, 1050, '#58243B', true) + charStyle(4, 1050, '#23232A', true) +
       '</hh:charProperties><hh:tabProperties itemCnt="1"><hh:tabPr id="0" autoTabLeft="0" autoTabRight="0"/></hh:tabProperties>' +
       numbering + '<hh:paraProperties itemCnt="4">' + paraStyle(0, 'LEFT', 0, 0, 125) + paraStyle(1, 'CENTER', 0, 0, 135) +
       paraStyle(2, 'LEFT', 0, 350, 135) + paraStyle(3, 'LEFT', 0, 650, 135) + '</hh:paraProperties>' +

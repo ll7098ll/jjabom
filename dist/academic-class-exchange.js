@@ -33,7 +33,7 @@
     for (const from of dates) {
       const a=E.effectiveVersion({versions:before},from)?.week;
       const b=E.effectiveVersion({versions:after},from)?.week;
-      if (!a || !b) return {error:'해당 학기의 학년별 기본시간표를 확인하세요.'};
+      if (!a || !b) return {error:'해당 학기에 적용할 수업 편성 정보가 없습니다.'};
       if (swap && (!available(plan,cls,a,swap.first) || !available(plan,cls,a,swap.second))) {
         return {error:from+' 적용 시간표에 운영하지 않는 교시가 있습니다.'};
       }

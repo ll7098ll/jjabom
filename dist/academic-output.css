@@ -25,6 +25,7 @@
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
   .academic dialog::backdrop { display: none; }
+  .academic #print-content .print-brand { display: block; margin: 0 0 2mm; break-after: avoid; }
   .academic #print-content h1 { color: #111; margin: 0 0 5mm; font-size: 16pt; }
   .academic #print-content .print-section:first-of-type { break-before: auto; }
   .academic #print-content .print-section h2 { font-size: 13pt; break-after: avoid; }

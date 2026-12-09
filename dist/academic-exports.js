@@ -64,7 +64,6 @@
           ...grades.map(row=>R.eventPeriodTable(detail(row))).filter(Boolean)]),
         ...byGrade('행사별 시수표',events)]),
       item('allocation','교육과정 시간 배당표','curriculum',allocations),
-      item('timetable','학년별 기본시간표','hours',byGrade('기본시간표',ctx=>T.timetable(ctx))),
       item('subjects','교과별 시수표','curriculum',byGrade('교과별 시수표',(ctx,term)=>[
         term == null ? R.gradeDocumentTable(ctx,'subjects') : R.periodSubjectTable(ctx,term)
       ])),
@@ -99,11 +98,10 @@
 
   function listDocuments(view, {gradeContext,bandStates,schoolReport}) {
     const items = catalog(view,gradeContext,bandStates);
-    for (const item of items.filter(item => ['subjects','timetable'].includes(item.id))) {
-      const gradeTargets = [...item.targets];
-      item.targets.unshift({value:'school',label:'전체 학년',title:view.year+'학년도 전체 학년 '+item.label,
-        build:term=>gradeTargets.flatMap(target=>target.build(term)),inBundle:false});
-    }
+    const subjects = items.find(item => item.id === 'subjects');
+    const gradeTargets = [...subjects.targets];
+    subjects.targets.unshift({value:'school',label:'전체 학년',title:view.year+'학년도 전체 학년 '+subjects.label,
+      build:term=>gradeTargets.flatMap(target=>target.build(term)),inBundle:false});
     const combined = {id:'combined',label:'전교 통합본',targets:[{value:'school',label:'전교',title:view.year+'학년도 전교 통합본',
       build:()=>schoolReport().tables,inBundle:false}]};
     return [...items,combined];

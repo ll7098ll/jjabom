@@ -306,6 +306,7 @@
       else editor=AcademicPeriodEditor.mount(editorCtx,host,editKind,finish);
       paintDraft();
     }
+    ctx.updatePageTitle();
     calendar.addEventListener('click',e=>{
       const button=e.target.closest('button');
       if(!button)return;
@@ -491,7 +492,7 @@
       <div data-length hidden><div class="ac-two"><label class="ac-field">시수 조정 방법<select name="lengthMode">${[['reduce','해당일 운영 시수에서 감축'],['increase','해당일 운영 시수에서 증배'],['fixed','최종 교시 수 지정']].map(([k,v])=>option(k,v,lengthMode)).join('')}</select></label>
       <label class="ac-field" data-change-amount>조정할 시수<select name="amount">${fields.period.map(p=>option(p,p+'차시',Math.abs(original?.delta || 1))).join('')}</select></label>
       <label class="ac-field" data-final-count>이날 운영할 교시 수<select name="periods">${fields.period.map(p=>option(p,p+'교시까지',original?.periods ?? 4)).join('')}</select></label></div></div>
-      <div data-weekday hidden><label class="ac-field">적용할 기본시간표<select name="weekday">${weekdays.slice(1, 6).map((w, i) => option(i, w + '요일', original?.weekday ?? 0)).join('')}</select></label></div>
+      <div data-weekday hidden><label class="ac-field">적용할 요일<select name="weekday">${weekdays.slice(1, 6).map((w, i) => option(i, w + '요일', original?.weekday ?? 0)).join('')}</select></label></div>
       <div data-replace hidden>
         <div class="ac-two"><label class="ac-field">시작 교시<select name="fromPeriod">${fields.period.map(p => option(p,p + '교시',original?.fromPeriod || 1)).join('')}</select></label>
         <label class="ac-field">끝 교시<select name="toPeriod">${fields.period.map(p => option(p,p + '교시',original?.toPeriod || 1)).join('')}</select></label></div>
@@ -512,7 +513,7 @@
       open: '휴업일이나 주말을 수업일에 포함합니다. 주말 수업은 월요일 시간표를 기본으로 사용합니다.',
       length: '하루 감축·증배는 그날의 학년별 교시 수에서 계산합니다. 단축기에 4교시로 편성한 날에 1차시를 더하면 5교시가 됩니다. 추가 교시는 과목을 배정할 때까지 미배정으로 집계합니다.',
       replace: '선택한 교시를 행사에 배당할 과목이나 창의적 체험활동으로 바꿉니다.',
-      weekday: '해당 날짜에 다른 요일의 학년별 기본시간표를 적용합니다.'
+      weekday: '해당 날짜에 선택한 요일의 수업을 적용합니다.'
     };
     function selectedScope() {
       if (get('scope') === 'school') return { scope: 'school' };
@@ -718,7 +719,7 @@
       dismiss();
       ctx.notify((draft?.title || original.title)+(deleting?' 삭제됨':' 저장됨')+' · '+dateLabel(selected));
     });
-    dialog.showModal(); preview();
+    dialog.showModal(); ctx.updatePageTitle(); preview();
   }
 
   function focusDate(date) { selected = date; mode = 'month'; }

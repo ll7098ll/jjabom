@@ -5,7 +5,6 @@
   const academicViews = new Map([
     ['calendar', '학사일정'],
     ['allocation', '교과 시수 편성'],
-    ['week', '학년별 기본시간표'],
     ['report', '교과별 시수표'],
     ['classes', '학급별 통합 시수']
   ]);
@@ -16,7 +15,8 @@
     const schoolName = school.read(year)?.schoolName || '';
     let recent = null;
     try {
-      const view = schoolName && localStorage.getItem(recentKey(year));
+      const saved = schoolName && localStorage.getItem(recentKey(year));
+      const view = saved === 'week' ? 'report' : saved;
       if (academicViews.has(view)) {
         recent = { label: academicViews.get(view), href: 'academic.html?year=' + year + '#' + view };
       } else if (view === 'term1' || view === 'term2') {

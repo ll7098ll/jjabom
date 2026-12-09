@@ -122,15 +122,15 @@
       '"/><color rgb="FF' + color + '"/><name val="맑은 고딕"/><family val="2"/><charset val="129"/></font>';
     const fill = color => '<fill><patternFill patternType="solid"><fgColor rgb="FF' + color +
       '"/><bgColor indexed="64"/></patternFill></fill>';
-    const edge = side => '<' + side + ' style="thin"><color rgb="FFD2E1E1"/></' + side + '>';
+    const edge = side => '<' + side + ' style="thin"><color rgb="FFDEDDE3"/></' + side + '>';
     const format = (fontId, fillId, borderId, horizontal) => '<xf numFmtId="0" fontId="' + fontId +
       '" fillId="' + fillId + '" borderId="' + borderId + '" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">' +
       '<alignment horizontal="' + horizontal + '" vertical="center" wrapText="1"/></xf>';
     return XML + '<styleSheet xmlns="' + MAIN + '"><fonts count="5">' +
-      font(10, '253C40', false) + font(16, '173F42', true) + font(10, '526C70', false) +
-      font(10, 'FFFFFF', true) + font(10, '214D4D', true) + '</fonts>' +
+      font(10, '23232A', false) + font(16, '832044', true) + font(10, '565761', false) +
+      font(10, 'FFFFFF', true) + font(10, '58243B', true) + '</fonts>' +
       '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
-      fill('315D60') + fill('E8F1F0') + '</fills><borders count="2">' +
+      fill('A32A53') + fill('FAEBF0') + '</fills><borders count="2">' +
       '<border><left/><right/><top/><bottom/><diagonal/></border><border>' +
       ['left', 'right', 'top', 'bottom'].map(edge).join('') + '<diagonal/></border></borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
@@ -233,7 +233,7 @@
       '<Default Extension="xml" ContentType="application/xml"/>' +
       types.map(([part, type]) => '<Override PartName="' + part + '" ContentType="' + type + '"/>').join('') + '</Types>';
     const core = XML + '<cp:coreProperties xmlns:cp="http://schemas.openxmlformats.org/package/2006/metadata/core-properties" xmlns:dc="http://purl.org/dc/elements/1.1/">' +
-      '<dc:title>' + xml(data.title || '전담시간표 모음') + '</dc:title></cp:coreProperties>';
+      '<dc:title>' + xml(data.title || '전담시간표 모음') + '</dc:title><dc:creator>짜봄</dc:creator></cp:coreProperties>';
     return [
       ['[Content_Types].xml', contentTypes],
       ['_rels/.rels', relationships([relationship(1, DOC_REL + '/officeDocument', 'xl/workbook.xml'),

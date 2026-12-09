@@ -15,7 +15,7 @@
     const lower=grade%2 ? grade : grade-1;
     return [lower+1,lower];
   }
-  const tabs = ['calendar','allocation','week','report','classes'];
+  const tabs = ['calendar','allocation','report','classes'];
   const today = new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Seoul'}).format(new Date());
   const civilYear = Number(today.slice(0,4));
   const defaultYear = Math.max(2026, civilYear + (today.slice(5,7) >= '11' ? 1 : today.slice(5,7) < '03' ? -1 : 0));
@@ -93,6 +93,15 @@
   }
   const dialog=$('plan-dialog');
   dialog.setAttribute('aria-labelledby','dialog-title');
+  function updatePageTitle() {
+    const activeDialog=document.querySelector('dialog[open]');
+    const dialogHeading=document.getElementById(activeDialog?.getAttribute('aria-labelledby') || '');
+    const tab=currentTab();
+    const periodHeading=tab==='calendar' && document.querySelector('#period-editor:not([hidden]) h3');
+    const heading=dialogHeading?.textContent || periodHeading?.textContent || titles[tab];
+    document.title='짜봄 · '+heading.trim();
+  }
+  document.addEventListener('close',updatePageTitle,true);
   function modal(title,body) {
     if(!dialog.open) {
       const trigger=document.activeElement;
@@ -105,9 +114,14 @@
     $('dialog-body').innerHTML=`<div class="dialog-heading"><h2 id="dialog-title">${escape(title)}</h2><button type="button" aria-label="닫기">×</button></div>${body}`;
     $('dialog-body').querySelector('.dialog-heading button').onclick=()=>dialog.close();
     if (!dialog.open) dialog.showModal();
+    updatePageTitle();
     return $('dialog-body');
   }
-  function currentTab(){const tab=location.hash.slice(1);return tabs.includes(tab)?tab:'calendar';}
+  function currentTab(){
+    if (location.hash==='#week') history.replaceState(history.state,'','#report');
+    const tab=location.hash.slice(1);
+    return tabs.includes(tab)?tab:'calendar';
+  }
   function schoolSummary() {
     if (!cachedSchool) cachedSchool=AcademicSchoolReport.summary(plan);
     return cachedSchool;
@@ -150,7 +164,7 @@
     }
     return {plan,year,month,E,storageKey:key(year),school:schoolSummary(),subjectsForGrade,timetableForTerm,getProjector,
       rooms:SchoolWorkspace.read(year)?.rooms || [],
-      host:$('panel'),escape,option,modal,close:()=>dialog.close(),notify,onChange:changed,save,
+      host:$('panel'),escape,option,modal,close:()=>dialog.close(),notify,onChange:changed,save,updatePageTitle,
       get reportTerm(){return reportTerm;},selectReportTerm(value){reportTerm=value;},
       openClass(classId){selectedClass=classId;focusAfterNavigation='[data-class-picker]';location.hash='classes';},
       setMonth(value){month=value;render();},
@@ -166,8 +180,8 @@
     const band=bandState(row.grade);
     return {...view,cls:row,grade:row.grade,summary:view.school.byGradeId.get(row.id),
       subjects:view.subjectsForGrade(row.grade),allocation:AcademicBandAllocation.annual(band,row.grade),band,
-      selectBand(){allocationGrade=row.grade;},
-      selectReport(term){detailGrade=row.grade;reportTerm=term;focusAfterNavigation='#grade-detail';}};
+      addAutonomy(term){openAutonomyItem(view,row.grade,term);},
+      selectBand(){allocationGrade=row.grade;}};
   }
 
   function bandState(grade, sourcePlan=plan, record=read(bandKey(grade,sourcePlan.year))) {
@@ -176,43 +190,35 @@
   }
 
   // Each column always identifies a grade, even before any subject has been entered.
-  function renderGradeTable(tab) {
+  function renderGradeTable() {
     const host=$('grade-table');
     if (!host) return;
     const school=schoolSummary(), grades=plan.grades;
-    const action=tab==='report'?'시수 상세 보기':'기본시간표 편집';
-    const columns=grades.map(row=>`<th scope="col"><button type="button" class="grade-tab" data-grade="${row.grade}" aria-label="${row.name} ${action}" aria-pressed="${row.grade===detailGrade}">${row.name}</button></th>`).join('');
+    const columns=grades.map(row=>`<th scope="col"><button type="button" class="grade-tab" data-grade="${row.grade}" aria-label="${row.name} 시수 상세 보기" aria-pressed="${row.grade===detailGrade}">${row.name}</button></th>`).join('');
     const rows=[];
-    if (tab==='week') {
-      const start=E.bounds(year).start;
-      const lengths=grades.map(row=>E.effectiveVersion(row,start).week.map((day,i)=>E.gradeDayLength(plan,row.grade,i) ?? day.length));
-      ['월요일','화요일','수요일','목요일','금요일'].forEach((day,i)=>rows.push([day,...lengths.map(week=>week[i])]));
-      rows.push(['기본 주당 시수',...lengths.map(week=>week.reduce((a,b)=>a+b,0))]);
-    } else {
-      const profiles=grades.map(row=>C.get(row.grade,year));
-      const allSubjects=new Map();
-      const goals=profiles.map(profile=>AcademicBandAllocation.annual(bandState(profile.grade),profile.grade).targets);
-      for(const [i,profile] of profiles.entries()) for(const subject of profile.subjects) {
-        if(!subject.optional || goals[i][subject.id]!=null ||
-           school.byGradeId.get('grade-'+profile.grade).annual.subjects[subject.id]) allSubjects.set(subject.id,subject.name);
-      }
-      if (allSubjects.has('creative')) {
-        const name=allSubjects.get('creative');
-        allSubjects.delete('creative');
-        allSubjects.set('creative',name);
-      }
-      for(const [id,label] of allSubjects) {
-        const values=grades.map((row,i)=>{
-          const subject=profiles[i].subjects.find(subject=>subject.id===id);
-          const assigned=school.byGradeId.get(row.id).annual.subjects[id] || 0;
-          if(!subject || (subject.optional && goals[i][id]==null && !assigned)) return '—';
-          return assigned;
-        });
-        rows.push([label,...values]);
-      }
-      rows.push(['미배정 교시',...grades.map(row=>school.byGradeId.get(row.id).annual.unassigned)]);
+    const profiles=grades.map(row=>C.get(row.grade,year));
+    const allSubjects=new Map();
+    const goals=profiles.map(profile=>AcademicBandAllocation.annual(bandState(profile.grade),profile.grade).targets);
+    for(const [i,profile] of profiles.entries()) for(const subject of profile.subjects) {
+      if(!subject.optional || goals[i][subject.id]!=null ||
+         school.byGradeId.get('grade-'+profile.grade).annual.subjects[subject.id]) allSubjects.set(subject.id,subject.name);
     }
-    host.innerHTML='<table class="data-table grades-matrix"><thead><tr><th scope="col">'+(tab==='week'?'요일':'교과·과목')+'</th>'+columns+'</tr></thead><tbody>'+
+    if (allSubjects.has('creative')) {
+      const name=allSubjects.get('creative');
+      allSubjects.delete('creative');
+      allSubjects.set('creative',name);
+    }
+    for(const [id,label] of allSubjects) {
+      const values=grades.map((row,i)=>{
+        const subject=profiles[i].subjects.find(subject=>subject.id===id);
+        const assigned=school.byGradeId.get(row.id).annual.subjects[id] || 0;
+        if(!subject || (subject.optional && goals[i][id]==null && !assigned)) return '—';
+        return assigned;
+      });
+      rows.push([label,...values]);
+    }
+    rows.push(['미배정 교시',...grades.map(row=>school.byGradeId.get(row.id).annual.unassigned)]);
+    host.innerHTML='<table class="data-table grades-matrix"><thead><tr><th scope="col">교과·과목</th>'+columns+'</tr></thead><tbody>'+
       rows.map(([label,...values])=>'<tr><th scope="row">'+escape(label)+'</th>'+values.map(v=>'<td>'+escape(v)+'</td>').join('')+'</tr>').join('')+'</tbody></table>';
     host.querySelectorAll('[data-grade]').forEach(button=>{
       button.onclick=()=>{
@@ -224,26 +230,21 @@
       };
     });
   }
-  const titles={calendar:'전교 학사일정',allocation:'교육과정 시간 배당',week:'학년별 기본시간표',report:'학년 공통 교과별 시수표',classes:'학급별 통합 시수'};
-  function renderGradeWorkspace(view,tab) {
-    const content={
-      week:['학년별 요일 시수','학년을 눌러 적용일별 과목을 편집하세요. 표는 학년도 시작일의 기본 교시 수입니다.'],
-      report:['학년 공통 연간 교과 시수','학년을 누르면 공통 기본시간표의 학기별 시수를 볼 수 있습니다. 전담 수업과 학급 행사를 반영한 결과는 학급별 통합 시수에서 확인하세요.']
-    }[tab];
+  const titles={calendar:'전교 학사일정',allocation:'교육과정 시간 배당',report:'학년 공통 교과별 시수표',classes:'학급별 통합 시수'};
+  function renderGradeWorkspace(view) {
     view.host.innerHTML='<section class="workspace-card grade-workspace"><label class="grade-picker">작업할 학년 <select id="detail-grade">'+
       option('','학년 선택',!detailGrade)+plan.grades.map(row=>option(row.grade,row.name,row.grade===detailGrade)).join('')+'</select></label>'+
-      '<details'+(detailGrade?'':' open')+'><summary>'+content[0]+'</summary><p class="hint">'+content[1]+'</p><div class="table-scroll" id="grade-table"></div></details></section><div id="grade-detail" tabindex="-1"></div>';
+      '<details'+(detailGrade?'':' open')+'><summary>학년 공통 연간 교과 시수</summary><p class="hint">학년을 선택하면 학기별 교과 시수를 확인할 수 있습니다. 3~6학년은 학교자율시간도 추가할 수 있습니다. 전담 수업과 학급 행사를 반영한 결과는 학급별 통합 시수에서 확인하세요.</p><div class="table-scroll" id="grade-table"></div></details></section><div id="grade-detail" tabindex="-1"></div>';
     $('detail-grade').onchange=event=>{
       detailGrade=Number(event.target.value) || null;
       render();
       (detailGrade ? $('grade-detail') : $('detail-grade')).focus();
     };
-    renderGradeTable(tab);
+    renderGradeTable();
     if(!detailGrade) return;
     const detail=gradeContext(view,plan.grades.find(row=>row.grade===detailGrade));
     detail.host=$('grade-detail');
-    if(tab==='week') AcademicWeek.render(detail);
-    if(tab==='report') AcademicReport.render(detail);
+    AcademicReport.render(detail);
   }
   function render() {
     if (month<year+'-03' || month>(year+1)+'-02') month=year+'-03';
@@ -254,6 +255,7 @@
     $('generator-link').href='generator.html?year='+year;
     document.body.classList.toggle('school-calendar-workspace',calendar);
     $('workspace-title').textContent=titles[tab];
+    updatePageTitle();
     $('workspace-description').textContent=(profile?.schoolName ? profile.schoolName+' · ' : '')+(calendar?`${year}년 3월 – ${year+1}년 2월 · 학년별 연간 수업일`:
       tab==='allocation'?`전해 ${year-1} · 당해 ${year} · 내년 ${year+1}학년도`:`${year}학년도`);
     $('calendar-totals').hidden=!calendar;
@@ -276,7 +278,7 @@
       AcademicClassReport.render(view,gradeContext,selectedClass,id=>{selectedClass=id;});
       return;
     }
-    if(!calendar) {renderGradeWorkspace(view,tab);return;}
+    if(tab==='report') {renderGradeWorkspace(view);return;}
     view.host.innerHTML='<div id="calendar-surface"></div><div id="grade-overview"></div><div id="school-week-report"></div>';
     AcademicCalendar.render({...view,host:$('calendar-surface')});
     AcademicSchoolReport.renderOverview(view,$('grade-overview'));
@@ -299,14 +301,10 @@
       pending+'<div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">교과·과목</th><th scope="col">전해 배당</th>'+
       '<th scope="col">전해 시간표 편성</th></tr></thead><tbody>'+totals+'</tbody></table></div>');
   }
-  function renderAllocation(view) {
-    const grades=currentCohortGrades(allocationGrade);
-    const keys=grades.map(grade=>bandKey(grade,view.year));
+  function saveBand(view,grade,changes) {
+    const storageKey=bandKey(grade,view.year);
     const source=()=>year===view.year ? plan : storedYear(view.year) || view.plan;
-    view.host.innerHTML='<div class="allocation-wrapper" id="allocation-body"></div>';
-    const container=$('allocation-body');
-    function persist(index,changes) {
-      const grade=grades[index], storageKey=keys[index];
+    function persist() {
       let record;
       try {
         record=AcademicBandAllocation.patch(read(storageKey),changes,{
@@ -326,13 +324,33 @@
         notify('학년군 배당을 저장하지 못했습니다. 브라우저 저장 공간을 확인하세요.');
         return null;
       }
-      if(!container.isConnected && currentTab()==='allocation') {
-        const active=currentCohortGrades(allocationGrade);
-        const visible=active.findIndex(g=>storageKey===bandKey(g,year));
-        if(visible!==-1) allocationEditor?.refreshState(visible,bandState(active[visible],plan,record));
-      }
       return bandState(grade,source(),record);
     }
+    if(navigator.locks) {
+      $('save-state').textContent='저장 중';
+      return navigator.locks.request(storageKey,persist);
+    }
+    return persist();
+  }
+  function openAutonomyItem(view,grade,term) {
+    const index=grade%2 ? 0 : 1;
+    const body=modal('학교자율시간 추가','<div data-aut-form></div><p class="aut-feedback" role="status" data-aut-feedback></p>');
+    const holder=body.querySelector('[data-aut-form]');
+    AcademicAutonomyEditor.editItem(holder,{
+      term,feedback:body.querySelector('[data-aut-feedback]'),
+      getYear:()=>bandState(grade,view.plan).years[index],
+      save:(previous,value)=>saveBand(view,grade,[{scope:'autonomy',id:index===0?'first':'second',previous,value}]),
+      close(message) {
+        if(holder.isConnected) dialog.close();
+        if(message && year===view.year) {render();notify(message);}
+      }
+    });
+  }
+  function renderAllocation(view) {
+    const grades=currentCohortGrades(allocationGrade);
+    const source=()=>year===view.year ? plan : storedYear(view.year) || view.plan;
+    view.host.innerHTML='<div class="allocation-wrapper" id="allocation-body"></div>';
+    const container=$('allocation-body');
     allocationEditor=AcademicAllocation.render(container,{
       year:view.year,grade:allocationGrade,states:grades.map(g=>bandState(g,source())),
       onPriorTimetable(){openPriorTimetable(bandState(grades[0],source()).years[0]);},
@@ -346,12 +364,14 @@
         renderAllocation(view);
       },
       onReload(index){return bandState(grades[index],source());},
-      onChange(index,changes) {
-        if(navigator.locks) {
-          $('save-state').textContent='저장 중';
-          return navigator.locks.request(keys[index],()=>persist(index,changes));
+      async onChange(index,changes) {
+        const grade=grades[index],updated=await saveBand(view,grade,changes);
+        if(updated && !container.isConnected && currentTab()==='allocation') {
+          const active=currentCohortGrades(allocationGrade);
+          const visible=active.findIndex(g=>bandKey(g,year)===bandKey(grade,view.year));
+          if(visible!==-1) allocationEditor?.refreshState(visible,bandState(active[visible]));
         }
-        return persist(index,changes);
+        return updated;
       }
     });
   }
@@ -477,7 +497,7 @@
       bandStates:lower=>currentCohortGrades(lower).map(g=>bandState(g,view.plan)),
       classId:tab==='classes' ? document.querySelector('[data-class-picker]')?.value : null,
       grade:tab==='allocation' ? allocationGrade : detailGrade,
-      type:{calendar:'calendar',week:'timetable',report:'subjects',allocation:'allocation',classes:'classes'}[tab]
+      type:{calendar:'calendar',report:'subjects',allocation:'allocation',classes:'classes'}[tab]
     };
   }
   function openExports() {
@@ -498,9 +518,11 @@
       const report=AcademicExports.printReport(view,exportOptions(view));
       if (!report) {host.textContent='출력할 자료가 없습니다.';return;}
       AcademicReport.printData(report,host,escape);
+      const logo=document.createElement('img');
+      logo.className='print-brand';logo.src='jjabom-logo.svg';logo.alt='짜봄';logo.width=72;logo.height=24;
       const heading=document.createElement('h1');
       heading.textContent=report.title;
-      host.prepend(heading);
+      host.prepend(logo,heading);
     } catch (failure) {host.textContent=failure.message || '출력할 자료를 확인하세요.';}
   });
   $('print-plan').onclick=()=>{
@@ -526,7 +548,7 @@
         return;
       }
       render();notify('다른 창에서 변경한 자료를 반영했습니다.');
-    } else if(['allocation','report','week','classes'].includes(currentTab())) {
+    } else if(['allocation','report','classes'].includes(currentTab())) {
       const grades=currentTab()==='allocation' ? currentCohortGrades(allocationGrade) : plan.grades.map(row=>row.grade);
       const affected=grade=>e.key===bandKey(grade,year) || e.key===key(year+(grade%2?1:-1));
       if(currentTab()==='allocation') {

@@ -288,7 +288,7 @@
     const first = {...ctx.cls.term1Targets, ...automatic};
     const body = ctx.modal('학기 목표 입력', '<form><p class="hint">' + escape(ctx.cls.name) +
       '의 1학기 목표를 입력하면 연간 목표에서 남은 시수가 2학기 목표가 됩니다. 비워 두면 학기 목표를 생략합니다.</p>' +
-      (Object.keys(automatic).length ? '<p class="hint">학교자율시간 학기 목표는 시간 배당에 등록한 과목·활동 시수로 계산합니다.</p>' : '') +
+      (Object.keys(automatic).length ? '<p class="hint">학교자율시간 학기 목표는 등록한 과목·활동 시수로 계산합니다.</p>' : '') +
       '<div class="table-scroll"><table class="data-table"><thead><tr><th>과목</th><th>연간 목표</th><th>1학기 목표</th><th>2학기 목표</th></tr></thead><tbody>' +
       subjects.map((s, i) => '<tr><th scope="row">' + escape(s.name) + '</th><td>' + escape(annual[s.id] ?? missing) +
         '</td><td><input style="width:6ch" type="number" min="0" step="1" data-first="' + i +
@@ -338,6 +338,7 @@
     const { host, escape } = ctx;
     const subjects = reportSubjects(ctx), main = subjectTable(ctx, subjects, true), teachers = teacherTable(ctx);
     const autonomy = schoolAutonomyTable(ctx);
+    const canAddAutonomy=!ctx.classProjection && ctx.grade>=3 && ctx.band.years.some(entry=>entry.grade===ctx.grade && entry.profile.applicable);
     const adjustments = (ctx.plan.events || []).filter(e => e.category === 'adjustmentPeriod' && e.target.includes(ctx.cls.grade))
       .sort((a,b) => a.start.localeCompare(b.start));
     const adjustmentRows = adjustments.map(e => [e.title, e.start, e.end || e.start, eventMode(e,ctx.cls.grade)]);
@@ -347,15 +348,10 @@
       '<p class="error">현재 연간 목표보다 큰 1학기 목표가 있습니다. 학기 목표를 확인하세요.</p>' : '';
     let term = ctx.reportTerm || 0;
     function drawHours() {
-      const recent = !ctx.classProjection && AcademicWeek.recentEdit(ctx);
-      const formatChange = value=>typeof value==='number' && value>0 ? '+'+value : value;
       const table=periodSubjectTable(ctx,term,subjects,main);
       host.querySelector('[data-hours-table]').innerHTML=gridHtml(table,escape,(name,i)=>{
         if (i>=subjects.length) return name;
-        const id=subjects[i].id;
-        const delta=recent && (term ? recent.differences[term-1][id] : recent.differences.reduce((sum,diff)=>sum+(diff[id] || 0),0));
-        const changed=delta ? '<small class="hours-change">직전 수정 '+formatChange(delta)+'차시</small>' : '';
-        return '<button type="button" class="link-btn" data-subject="'+i+'" aria-controls="subject-trace">'+name+'</button>'+changed;
+        return '<button type="button" class="link-btn" data-subject="'+i+'" aria-controls="subject-trace">'+name+'</button>';
       });
       host.querySelectorAll('[data-subject]').forEach(button=>{
         button.onclick=()=>showTrace(ctx,subjects[Number(button.dataset.subject)],term);
@@ -365,7 +361,8 @@
     }
     host.innerHTML = '<section class="workspace-card"><div class="panel-heading"><div><h2>' + ctx.year+'학년도 '+escape(ctx.cls.name) + ' 교과별 시수표</h2>' +
       '<p class="hint">학년군 배당은 교과군 전체의 2년 목표입니다. 과목을 선택하면 해당 기간의 날짜별 편성 근거를 엽니다.</p></div>' +
-      '<div class="button-row">'+(ctx.classProjection ? '' : '<button type="button" class="soft-btn" data-term-goals>학기 목표 입력</button>') +
+      '<div class="button-row">'+(canAddAutonomy ? '<button type="button" class="soft-btn" data-add-autonomy>학교자율시간 추가</button>' : '') +
+      (ctx.classProjection ? '' : '<button type="button" class="soft-btn" data-term-goals>학기 목표 입력</button>') +
       '<a class="soft-btn" href="#allocation" data-band-link>학년군 배당 설정</a></div></div>' + pending + review +
       '<div class="hours-terms" role="group" aria-label="시수표 기간">'+periodLabels.map((label,i)=>'<button type="button" data-hours-term="'+i+'">'+label+'</button>').join('')+'</div><div data-hours-table></div></section>' +
       '<section class="workspace-card" id="subject-trace" hidden></section>' +
@@ -382,6 +379,8 @@
     });
     const goalsButton=host.querySelector('[data-term-goals]');
     if (goalsButton) goalsButton.onclick = () => editTermGoals(ctx, subjects);
+    const autonomyButton=host.querySelector('[data-add-autonomy]');
+    if (autonomyButton) autonomyButton.onclick = () => ctx.addAutonomy(term);
     if (ctx.selectBand) host.querySelector('[data-band-link]').addEventListener('click', () => ctx.selectBand());
   }
 

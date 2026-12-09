@@ -17,6 +17,12 @@
   for (let n = 2026; n <= Math.min(2100, Math.max(2030, year + 2, new Date().getFullYear() + 3)); n++)
     $('year').add(new Option(n + '학년도', n));
   $('year').value = String(year);
+  for (const [id, message] of [['teachers', '등록된 교사·강사가 없습니다.'], ['rooms', '등록된 특별실이 없습니다.']]) {
+    const hint = document.createElement('p');
+    hint.className = 'resource-empty';
+    hint.textContent = message;
+    $(id).after(hint);
+  }
   function error(message, target = 'error') {
     const output = $(target);
     output.textContent = message;
@@ -185,7 +191,8 @@
   }
   function review(title, body, action, label, opener) {
     $('review-title').textContent = title;
-    $('review-body').textContent = body;
+    $('review-body').replaceChildren(body);
+    $('review-body').scrollTop = 0;
     $('review-apply').textContent = label;
     pending = { action, opener: opener || document.activeElement };
     $('review').returnValue = '';
@@ -292,16 +299,27 @@
           backup.profile?.year !== target || typeof name !== 'string' || !name.trim() || !Array.isArray(backup.terms) || backup.terms.length !== 2)
         throw new Error('학년도 백업 저장으로 받은 JSON 파일을 선택하세요.');
       const existing = W.read(target);
-      const scope = [
-        '복원할 학교 · ' + name + ' (' + target + '학년도)',
-        existing ? '이 기기에 저장된 학교 · ' + existing.schoolName + ' (' + target + '학년도)' : '이 기기에 ' + target + '학년도 ' + name + '의 기본정보를 저장합니다.',
-        '',
-        '학교 기본정보, 학사일정·기본시간표, 1·2학기 전담 편성안과 적용본을 파일의 값으로 교체합니다. 인접 학년도와 공유하는 2개년 교과 시간 배당도 함께 복원합니다.',
-        ...backup.terms.map((term, i) => (i + 1) + '학기 전담표 · ' + (term ? (term.confirmed ? '편성안과 적용본' : '편성안만 있음') : '빈 상태로 복원')),
-        '',
-        (dirty ? '저장하지 않은 현재 입력을 닫고 ' : '복원 후 ') + target + '학년도를 엽니다.'
-      ];
-      review('학년도 백업 복원', scope.join('\n'),
+      const scope = document.createDocumentFragment();
+      const identity = document.createElement('div');
+      identity.className = 'review-school';
+      const source = document.createElement('strong');
+      source.textContent = '복원할 학교 · ' + name + ' (' + target + '학년도)';
+      const destination = document.createElement('p');
+      destination.textContent = existing ? '이 기기에 저장된 학교 · ' + existing.schoolName + ' (' + target + '학년도)' :
+        '이 기기에 ' + target + '학년도 ' + name + '의 기본정보를 저장합니다.';
+      identity.append(source, destination);
+      const coverage = document.createElement('p');
+      coverage.textContent = '학교 기본정보, 학사일정·기본시간표, 1·2학기 전담 편성안과 적용본을 파일의 값으로 교체합니다. 인접 학년도와 공유하는 2개년 교과 시간 배당도 함께 복원합니다.';
+      const terms = document.createElement('ul');
+      backup.terms.forEach((term, i) => {
+        const item = document.createElement('li');
+        item.textContent = (i + 1) + '학기 전담표 · ' + (term ? (term.confirmed ? '편성안과 적용본' : '편성안만 있음') : '빈 상태로 복원');
+        terms.append(item);
+      });
+      const after = document.createElement('p');
+      after.textContent = (dirty ? '저장하지 않은 현재 입력을 닫고 ' : '복원 후 ') + target + '학년도를 엽니다.';
+      scope.append(identity, coverage, terms, after);
+      review('학년도 백업 복원', scope,
         () => { W.restore(backup); location.href = 'school.html?year=' + target; }, target + '학년도 복원', $('restore'));
     } catch (e) {
       error(e instanceof SyntaxError ? 'JSON 형식을 읽을 수 없습니다. 학년도 백업 파일을 다시 선택하세요.' : e.message, 'tools-error');

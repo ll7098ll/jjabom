@@ -19,7 +19,7 @@
 .ac-mode svg { width:13px; height:13px; }
 .ac-primary,.ac-secondary { border-radius:7px; border:1px solid transparent; gap:5px; justify-content:center; padding:8px 13px; font-size:.86rem!important; line-height:1.25; font-weight:650!important; }
 .ac-primary { color:white; background:var(--brand-ink); }
-.ac-primary:hover { background:#842044; }
+.ac-primary:hover { background:color-mix(in srgb,var(--brand-ink) 82%,black); }
 .ac-secondary { color:var(--jb-muted); border-color:var(--jb-line); background:white; }
 .ac-dialog .ac-primary:disabled { background:var(--jb-muted); cursor:default; }
 .ac-calendar-layout { display:grid; grid-template-columns:minmax(0,1fr) minmax(210px,24%); }

@@ -203,13 +203,13 @@
   function renderMetrics() {
     const hours = model.requirements.reduce((n, req) => n + req.hours, 0);
     const specs = [
-      ['등록 과목', model.subjects.length, '개', 'books', '#6853a1', '#f0eaf9', 'subjects'],
-      [model.visits?.length ? '교사·강사' : '전담 교사', model.teachers.length, '명', 'people', '#4975ac', '#e9f0fb', 'teachers'],
-      ['대상 학급', model.classes.length, '학급', 'school', '#3c8274', '#e6f3ee', 'classes'],
-      [model.visits?.length ? '기본 주당 수업' : '주당 수업', hours, '차시', 'clock', '#a57837', '#faf0de', 'subjects']
+      ['등록 과목', model.subjects.length, '개', 'books', 'subjects'],
+      [model.visits?.length ? '교사·강사' : '전담 교사', model.teachers.length, '명', 'people', 'teachers'],
+      ['대상 학급', model.classes.length, '학급', 'school', 'classes'],
+      [model.visits?.length ? '기본 주당 수업' : '주당 수업', hours, '차시', 'clock', 'subjects']
     ];
-    $('metrics').innerHTML = specs.map(([label, count, unit, glyph, fg, bg, section]) => `
-      <button class="metric" data-settings="${section}" style="--metric-fg:${fg};--metric-bg:${bg}">
+    $('metrics').innerHTML = specs.map(([label, count, unit, glyph, section]) => `
+      <button class="metric" data-settings="${section}">
         <span class="metric-icon"><i data-icon="${glyph}"></i></span>
         <span><span class="metric-name">${label}</span><span class="metric-value">${count}<small>${unit}</small></span></span>
       </button>`).join('');
@@ -545,7 +545,7 @@
         return '<tr><th scope="row">'+escape(row.period)+'</th>'+cells.join('')+'</tr>';
       }).join('');
     }).join('');
-    $('print-table').innerHTML = '<table><thead><tr><th class="print-caption" colspan="'+(days.length+1)+'">'+escape(title)+'<small>'+escape(subtitle)+'</small></th></tr><tr><th scope="col">교시</th>'+
+    $('print-table').innerHTML = '<table><thead><tr><th class="print-caption" colspan="'+(days.length+1)+'"><img class="print-brand" src="jjabom-logo.svg" alt="짜봄" width="72" height="24">'+escape(title)+'<small>'+escape(subtitle)+'</small></th></tr><tr><th scope="col">교시</th>'+
       days.map(day=>'<th scope="col">'+escape(day)+'</th>').join('')+'</tr></thead><tbody>'+body+'</tbody></table>'+
       (impacts.length ? '<h3>학사일정 변경 내역</h3><ul>'+impacts.map(message=>'<li>'+escape(message)+'</li>').join('')+'</ul>' : '');
     $('board').classList.add('print-ready');

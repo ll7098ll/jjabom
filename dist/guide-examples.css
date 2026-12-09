@@ -7,27 +7,26 @@
   margin: 0 auto;
   isolation: isolate;
   overflow: hidden;
-  border: 1px solid #d8d4e8;
+  border: 1px solid var(--jb-line);
   border-radius: 13px;
   background: #fff;
-  box-shadow: 0 3px 0 -1px #f0edf8, 0 4px 0 -1px #d8d4e8, 0 12px 25px -16px #33286750;
-  color: #343247;
-  font: 500 1rem/1.45 "Pretendard", "Noto Sans KR", "Apple SD Gothic Neo", "Malgun Gothic", system-ui, sans-serif;
+  color: var(--jb-ink);
+  font: inherit;
   text-align: left;
   letter-spacing: -.025em;
 }
 .guide-example *, .guide-example *::before, .guide-example *::after { box-sizing: border-box; }
 .guide-example p, .guide-example ul, .guide-example li { margin: 0; padding: 0; }
 .guide-example ul { list-style: none; }
-.guide-example .ge-caption { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 11px 16px; border-bottom: 1px solid #e8e4f1; background: #f7f5fb; }
+.guide-example .ge-caption { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 11px 16px; border-bottom: 1px solid var(--jb-line); background: var(--brand-wash); }
 .guide-example .ge-caption strong { font-size: .96rem; font-weight: 720; line-height: 1.35; }
-.guide-example .ge-example-label { flex: none; font-size: .75rem; font-weight: 620; color: #665b83; }
+.guide-example .ge-example-label { flex: none; font-size: .75rem; font-weight: 620; color: var(--brand-ink); }
 .guide-example .ge-content { padding: 15px 16px 17px; }
 .guide-example .ge-grades { display:grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap:7px; }
-.guide-example .ge-grades li { display:grid; gap:3px; padding:7px 4px; text-align:center; background:#f8f7fc; border:1px solid #e8e3f0; border-radius:6px; }
-.guide-example .ge-grades li span { font-size:.81rem; color:#6a637a; }
-.guide-example .ge-grades li strong { color:#51476b; font-size:.95rem; }
-.guide-example .ge-register-subjects { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:12px; color:#625b70; font-size:.86rem; }
+.guide-example .ge-grades li { display:grid; gap:3px; padding:7px 4px; text-align:center; background:var(--jb-subtle); border:1px solid var(--jb-line); border-radius:6px; }
+.guide-example .ge-grades li span { font-size:.81rem; color:var(--jb-muted); }
+.guide-example .ge-grades li strong { color:var(--jb-ink); font-size:.95rem; }
+.guide-example .ge-register-subjects { display:flex; align-items:center; flex-wrap:wrap; gap:7px; margin-top:12px; color:var(--jb-muted); font-size:.86rem; }
 .guide-example .ge-subject { display: inline-flex; gap: 5px; align-items: center; border-radius: 4px; padding: 3px 8px; font-size: .86rem; font-weight: 660; line-height: 1.35; white-space: nowrap; color: var(--ge-ink); background: var(--ge-tint); }
 .guide-example .ge-subject::before { content: ""; width: 6px; height: 6px; border-radius: 2px; background: var(--ge-dot); }
 .guide-example .ge-english { --ge-ink: #2b5d50; --ge-tint: #e4f3ed; --ge-dot: #68b298; }
@@ -35,27 +34,26 @@
 .guide-example table { width: 100%; margin: 0; border: 0; table-layout: fixed; font: inherit; }
 .guide-example .ge-assignment { border-collapse: collapse; font-size: .91rem; }
 .guide-example .ge-assignment th, .guide-example .ge-assignment td { padding: 9px 4px; text-align: left; border: 0; }
-.guide-example .ge-assignment thead th { padding-top: 0; padding-bottom: 8px; font-size: .82rem; color: #6e687d; font-weight: 620; }
-.guide-example .ge-assignment tbody tr { border-top: 1px solid #e8e5ee; }
+.guide-example .ge-assignment thead th { padding-top: 0; padding-bottom: 8px; font-size: .82rem; color: var(--jb-muted); font-weight: 620; }
+.guide-example .ge-assignment tbody tr { border-top: 1px solid var(--jb-line); }
 .guide-example .ge-assignment tbody th { font-weight: 600; }
 .guide-example .ge-assignment tr > :last-child { text-align: right; }
-.guide-example .ge-rule-label { display: flex; align-items: center; gap: 5px; color: #675399; font-size: .86rem; font-weight: 620; margin-bottom: 6px; }
+.guide-example .ge-rule-label { display: flex; align-items: center; gap: 5px; color: var(--brand-ink); font-size: .86rem; font-weight: 620; margin-bottom: 6px; }
 .guide-example .ge-rule-label span { font-weight: 730; }
 .guide-example .ge-slots { border-collapse: separate; border-spacing: 4px; }
-.guide-example .ge-slots th { border: 0; text-align: center; padding: 0 1px; color: #716b80; font-weight: 600; font-size: .8rem; white-space: nowrap; }
+.guide-example .ge-slots th { border: 0; text-align: center; padding: 0 1px; color: var(--jb-muted); font-weight: 600; font-size: .8rem; white-space: nowrap; }
 .guide-example .ge-slots th:first-child { width: 3.1em; }
-.guide-example .ge-slots td { padding: 2px 0; border: 1px solid #e8e6ed; border-radius: 4px; text-align: center; color: #94909e; background: #f8f7fa; font-size: .9rem; line-height: 1.3; }
-.guide-example .ge-slots .ge-chosen { border-color: #cfc5ee; background: #e8e2fa; color: #55458b; font-weight: 700; }
+.guide-example .ge-slots td { padding: 2px 0; border: 1px solid var(--jb-line); border-radius: 4px; text-align: center; color: var(--jb-muted); background: var(--jb-subtle); font-size: .9rem; line-height: 1.3; }
+.guide-example .ge-slots .ge-chosen { border-color: var(--brand-line); background: var(--brand-wash); color: var(--brand-ink); font-weight: 700; }
 .guide-example .ge-file { display: flex; gap: 10px; align-items: center; padding: 0 0 12px; }
-.guide-example .ge-file + .ge-file { border-top: 1px solid #e8e5ee; padding: 11px 0 0; }
+.guide-example .ge-file + .ge-file { border-top: 1px solid var(--jb-line); padding: 11px 0 0; }
 .guide-example .ge-file-icon { position: relative; display: grid; place-items: center; width: 30px; height: 36px; flex: none; overflow: hidden; color: var(--ge-ink); background: var(--ge-tint); border: 1px solid var(--ge-fold); border-radius: 4px; font-weight: 740; font-size: .92rem; }
 .guide-example .ge-file-icon::after { position: absolute; content: ""; top: -1px; right: -1px; width: 9px; height: 9px; background: linear-gradient(45deg,var(--ge-fold) 48%,#fff 50%); border-bottom-left-radius: 2px; }
-.guide-example .ge-han { --ge-ink: #57488b; --ge-tint: #f0ecfb; --ge-fold: #c8bfe4; }
+.guide-example .ge-han { --ge-ink: var(--brand-ink); --ge-tint: var(--brand-wash); --ge-fold: var(--brand-line); }
+.guide-example .ge-backup { --ge-ink: var(--jb-ink); --ge-tint: var(--jb-subtle); --ge-fold: var(--jb-line); }
 .guide-example .ge-excel { --ge-ink: #427562; --ge-tint: #e7f2ec; --ge-fold: #b6d4c4; }
 .guide-example .ge-file strong { font-size: .92rem; font-weight: 680; overflow-wrap: anywhere; }
-.guide-example .ge-file p { color: #706b7c; font-size: .8rem; }
-.guide-example .ge-sheets { display: flex; flex-wrap: wrap; gap: 3px; margin: 9px 0 0; }
-.guide-example .ge-sheets li { padding: 3px 5px; border: 1px solid #d4e2d8; border-bottom: 2px solid #a7c9b7; border-radius: 4px 4px 0 0; background: #f3f8f4; color: #486751; font-size: .75rem; line-height: 1.35; }
+.guide-example .ge-file p { color: var(--jb-muted); font-size: .8rem; }
 .guide-example .ge-sr { clip-path: inset(50%); position: absolute; width: 1px; height: 1px; overflow: hidden; white-space: nowrap; }
 @container guide-paper (max-width: 265px) {
   .guide-example .ge-caption { padding: 8px 10px; }
@@ -71,5 +69,4 @@
   .guide-example .ge-file + .ge-file { padding-top: 8px; }
   .guide-example .ge-file-icon { width: 23px; height: 28px; font-size: .8rem; }
   .guide-example .ge-file strong { font-size: .84rem; }
-  .guide-example .ge-sheets { gap: 2px; margin-top: 6px; }
 }

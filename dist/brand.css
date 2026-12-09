@@ -1,5 +1,6 @@
 :root {
   --brand-ink: #a32a53;
+  --brand-hover: #831c40;
   --brand-wash: #faebf0;
   --brand-line: #e7c4d1;
   --jb-ink: #23232a;
@@ -61,7 +62,7 @@ input[type=checkbox], input[type=radio] { accent-color: var(--brand-ink); }
   .academic #calendar-totals strong { color: var(--brand-ink); }
   .academic .workspace-card, .board { border-color: var(--jb-line); border-radius: 10px; box-shadow: none; }
   .academic .primary-btn, .primary, #generate { background: var(--brand-ink); color: white; border-color: var(--brand-ink); }
-  .academic .primary-btn:hover, .primary:hover, #generate:hover { background: #842044; }
+  .academic .primary-btn:hover, .primary:hover, #generate:hover { background: var(--brand-hover); }
   .academic .soft-btn, .academic .top-actions button:first-child, .download-btn {
     color: #832044; background: var(--brand-wash); border-color: var(--brand-line);
   }

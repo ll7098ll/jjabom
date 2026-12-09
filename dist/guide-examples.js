@@ -12,7 +12,17 @@
     <ul class="ge-grades" aria-label="학년별 전체 학급 수 예시">
       ${[2, 2, 4, 3, 2, 2].map((count, i) => `<li><span>${i + 1}학년</span><strong>${count}개 반</strong></li>`).join('')}
     </ul>
-    <p class="ge-register-subjects">등록 과목 <span class="ge-subject ge-english">영어</span><span class="ge-subject ge-music">음악</span></p>`);
+    <p class="ge-register-subjects">학교 전체 <strong>15개 학급</strong></p>`);
+
+  const calendar = paper('4학년 2반 생태 체험 · 4월 8일 2교시', `
+    <table class="ge-assignment"><thead><tr><th scope="col">교과</th><th scope="col">교과 시수 변동</th></tr></thead>
+      <tbody><tr><th scope="row">과학</th><td>−1차시</td></tr><tr><th scope="row">창의적 체험활동</th><td>+1차시</td></tr></tbody>
+    </table>`);
+
+  const hours = paper('4학년 1학기 교과별 시수표', `
+    <table class="ge-assignment"><thead><tr><th scope="col">교과</th><th scope="col">목표</th><th scope="col">편성</th><th scope="col">차이</th></tr></thead>
+      <tbody><tr><th scope="row">국어</th><td>102</td><td>102</td><td>0</td></tr><tr><th scope="row">수학</th><td>68</td><td>67</td><td>−1</td></tr></tbody>
+    </table>`);
 
   const assign = paper('김서연 선생님의 담당 수업', `
     <table class="ge-assignment" aria-label="학급과 담당 과목 및 주당 시수">
@@ -38,20 +48,20 @@
       <tbody>${slotRows}</tbody>
     </table>`);
 
-  const exportsExample = paper('시간표 파일', `
+  const exportsExample = paper('출력 파일과 학년도 백업', `
     <div class="ge-file">
       <span class="ge-file-icon ge-han" aria-hidden="true">한</span>
-      <div><strong>전담시간표 모음.hwpx</strong><p>전체·교사별·반별·특별실별 표</p></div>
+      <div><strong>한글 · HWPX</strong><p>한글에서 편집할 수 있는 표</p></div>
     </div>
     <div class="ge-file">
       <span class="ge-file-icon ge-excel" aria-hidden="true">X</span>
-      <div><strong>전담시간표 모음.xlsx</strong><p>시간표별 워크시트</p></div>
+      <div><strong>엑셀 · XLSX</strong><p>자료를 시트로 나눈 통합 문서</p></div>
     </div>
-    <ul class="ge-sheets" aria-label="엑셀 시트 이름 예시">
-      <li>전체 시간표</li><li>교사 · 김서연</li><li>반 · 3학년 1반</li><li>특별실 · 음악실</li>
-    </ul>`);
+    <div class="ge-file"><span class="ge-file-icon ge-backup" aria-hidden="true">{ }</span>
+      <div><strong>학년도 백업 · JSON</strong><p>다른 기기의 짜봄에서 불러올 편성 자료</p></div>
+    </div>`);
 
-  const examples = { register, assign, rules, export: exportsExample };
+  const examples = { register, 'calendar-guide': calendar, 'hours-guide': hours, assign, rules, export: exportsExample };
   globalThis.GuideExamples = Object.freeze({
     render(key) { return Object.hasOwn(examples, key) ? examples[key] : ''; }
   });

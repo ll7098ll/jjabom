@@ -2,7 +2,7 @@
 <html lang="ko">
 <head>
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#A32A53"><title>학사일정·시수 | 짜봄</title>
+  <meta name="theme-color" content="#A32A53"><title>짜봄 · 전교 학사일정</title>
   <link rel="icon" href="jjabom-icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="academic.css">
   <link rel="stylesheet" href="academic-calendar.css"><link rel="stylesheet" href="academic-allocation.css">
@@ -21,7 +21,7 @@
   <script defer src="academic-year-ranges.js"></script><script defer src="academic-year-ranges-editor.js"></script>
   <script defer src="academic-period-editor.js"></script><script defer src="academic-adjustment-editor.js"></script><script defer src="academic-calendar.js"></script>
   <script defer src="academic-autonomy-editor.js"></script>
-  <script defer src="academic-allocation.js"></script><script defer src="academic-week.js"></script>
+  <script defer src="academic-allocation.js"></script>
   <script defer src="zip.js"></script><script defer src="xlsx.js"></script><script defer src="hwpx.js"></script>
   <script defer src="academic-report.js"></script><script defer src="academic-school-hours.js"></script>
   <script defer src="academic-school-report.js"></script><script defer src="academic-export-tables.js"></script>
@@ -36,14 +36,13 @@
   <header class="jb-mast"><div class="jb-mast-inner">
     <a class="brand" href="index.html" aria-label="짜봄 홈"><img src="jjabom-logo.svg" width="96" height="32" alt="짜봄"></a>
     <span class="jb-service">학년도 편성</span>
-    <nav class="jb-primary" aria-label="편성 업무"><a id="school-link" href="school.html">학교 기본정보</a><a href="#calendar" data-area="calendar" aria-current="page">학사일정</a><a href="#allocation" data-area="hours">교과 시수</a><a id="generator-link" href="generator.html">전담시간표</a></nav>
+    <nav class="jb-primary" aria-label="편성 업무"><a id="school-link" href="school.html">학교 기본정보</a><a href="#calendar" data-area="calendar" aria-current="page">학사일정</a><a href="#allocation" data-area="hours">교과 시수</a><a id="generator-link" href="generator.html">전담시간표</a><a href="index.html#register">사용법</a></nav>
   </div></header>
   <aside class="sidebar" id="side">
     <nav aria-label="학사일정·시수 메뉴">
       <span class="nav-label">계획 편성</span>
       <a class="nav-link" href="#calendar" data-tab="calendar"><i data-i="calendar"></i>학사일정</a>
       <a class="nav-link" href="#allocation" data-tab="allocation"><i data-i="book"></i>교육과정 시간 배당</a>
-      <a class="nav-link" href="#week" data-tab="week"><i data-i="week"></i>학년별 기본시간표</a>
       <div class="side-divider"></div>
       <span class="nav-label">시수 확인</span>
       <a class="nav-link" href="#report" data-tab="report"><i data-i="chart"></i>교과별 시수표</a>
@@ -79,6 +78,8 @@
     </main>
     <footer class="jb-footer">
       <div class="jb-footer-info">
+        <a href="index.html"><img src="jjabom-logo.svg" width="60" height="20" alt="짜봄 홈"></a>
+        <span>초등학교 학사일정·교과 시수·시간표</span>
         <p>입력한 학교 정보와 편성 자료는 이 기기의 브라우저에만 저장됩니다.</p>
       </div>
       <nav aria-label="개인정보 및 문의">

@@ -1,94 +1,85 @@
 # 짜봄 개발 안내
 
-[README로 돌아가기](../README.md) · [교사용 안내서](USER_GUIDE.md)
+짜봄은 학교 한 곳의 학년도 편성 자료를 브라우저에 저장하는 정적 웹 앱이다. 학교·학급·교사·특별실을 한 번 등록하면 학사일정과 학기별 전담시간표가 같은 식별자를 사용한다. 화면에 보이는 시수를 수정하려면 먼저 어떤 집계가 그 값을 만들었는지 찾는다. 학년 공통 교과 시수, 학급의 날짜별 예정 시수, 교사의 주당 배정 시수는 각각 다른 질문에 답한다.
 
-짜봄은 한 학년도의 학교 기본정보, 학사일정·교육과정 시수, 학기별 전담시간표를 브라우저에서 편성하는 정적 웹 앱이다. 배포 파일과 편집할 소스는 모두 `dist/`에 있다. HTML, CSS, JavaScript를 수정한 뒤 페이지를 새로 고치면 변경 사항을 확인할 수 있다.
+## 1. 로컬에서 한 학년도 열기
 
-## 로컬 실행
-
-저장소 루트에서 다음 명령을 실행한다. 서버는 터미널에서 `Ctrl+C`로 종료한다. Python 실행 명령이 `python3`인 환경에서는 아래 명령의 `python`을 바꾼다.
+저장소 루트에서 Python 3으로 `dist/`를 서비스한다. 이 디렉터리가 편집할 소스이자 배포할 사이트다. 별도 빌드나 패키지 설치 없이 HTML·CSS·JavaScript를 수정하고 브라우저를 새로 고칠 수 있다.
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1 --directory dist
 ```
 
-| 로컬 진입점 | 확인할 동작 |
+Python 명령이 `python3`인 환경에서는 위의 `python`을 바꾼다. 브라우저에서 [로컬 홈](http://127.0.0.1:8000/)을 열고 다음 순서로 작업한다. 서버는 실행한 터미널에서 `Ctrl+C`로 종료한다.
+
+1. **학교 기본정보**에서 테스트 학년도와 학교명을 입력하고 학급·전담교사를 등록해 저장한다. 같은 학년도에 여러 학교의 자료를 시험할 때는 브라우저 프로필을 나눈다.
+2. **학사일정**에서 학기·방학 경계를 정하고 **학년별 주간 시수**에서 월~금 운영 교시를 확인한다. **교과 시수 → 교육과정 시간 배당**에서 배당을 입력한 뒤, **교과별 시수표**에서 작업할 학년을 골라 목표와 편성 시수를 대조한다. 3~6학년은 이 화면의 **학교자율시간 추가**에서 운영 학기·과목 또는 활동·관련 교과(군)·차시를 입력할 수 있다.
+3. **전담시간표**에서 학기를 선택하고 등록한 학급·교사의 교과별 주당 시수를 정한다. 초안을 생성해 미리본 뒤 **학사일정에 적용**한다. **학급별 통합 시수**에서 그 반과 날짜를 열어 같은 수업이 나타나는지 확인한다.
+
+| 반복 점검에 쓸 주소 | 여는 화면 |
 | --- | --- |
-| [짜봄 홈](http://127.0.0.1:8000/) | 첫 학교 입력·백업 불러오기, 최근 학년도 작업 이어가기, 편성 결과와 사용법 연결 |
-| [학교 기본정보](http://127.0.0.1:8000/school.html) | 학년도 선택, 학급·교사·특별실 등록, 학년도 JSON 백업과 복원 |
-| [학사일정·시수](http://127.0.0.1:8000/academic.html) | 전교 달력, 학년별 배당과 기본시간표, 전교·학급별 집계 |
-| [전담시간표](http://127.0.0.1:8000/generator.html) | 주간표 생성, 기간·순환 수업, 날짜별 조회와 학기별 적용 |
-| [개인정보 처리방침](http://127.0.0.1:8000/privacy.html) | 공통 푸터에서 새 탭으로 열기, 브라우저 저장·삭제와 운영자 문의 안내 |
+| `school.html?year=2027` | 2027학년도 학교 기본정보 |
+| `academic.html?year=2027#calendar` | 전교 달력. `#allocation`은 교육과정 시간 배당, `#report`는 교과별 시수표, `#classes`는 학급별 통합 시수 |
+| `generator.html?year=2027&term=2` | 저장한 학교의 2학기 초안. 해당 학년도의 학교가 없으면 기본정보 화면으로 이동 |
+| `generator.html?legacy=1` | 학교에 연결하기 전 독립 생성기. 기본 모델로 정규 주간표의 배정 조건을 실험할 때 사용 |
 
-저장 동작을 반복 검증할 때는 같은 브라우저에서 같은 주소와 포트로 접속한다. 학교 기본정보를 저장한 뒤 `generator.html?year=2027&term=2`처럼 학년도와 학기를 지정할 수 있다. 기존 독립 생성기로 들어가는 주소는 `generator.html?legacy=1`이다. `file:` 주소의 로컬 저장소 동작은 브라우저에 따라 다르다. [MDN localStorage 문서](https://developer.mozilla.org/docs/Web/API/Window/localStorage)
+학교 자료를 다시 보려면 같은 브라우저 프로필과 출처(프로토콜·호스트·포트)를 사용한다. 예를 들어 같은 컴퓨터의 `localhost:8000`과 `127.0.0.1:8000`에는 별도의 자료가 저장된다.
 
-## 소스에서 찾을 곳
+## 2. 변경할 코드를 찾기
 
-| 변경할 기능 | 관련 파일 |
+각 HTML은 `defer` 스크립트를 선언 순서대로 불러온다. 모듈을 이동하거나 이름을 바꾸면 해당 파일을 쓰는 HTML과 Node 테스트를 함께 확인한다. 예를 들어 전담 출력은 ZIP 작성기, HWPX·XLSX 작성기, 버튼을 연결할 `app.js` 순서로 의존한다.
+
+| 작업 | 첫 진입점 | 이어서 볼 코드 |
+| --- | --- | --- |
+| 홈의 학년도·최근 작업·사용법 | [home.js](../dist/home.js) | [home-workspace.js](../dist/home-workspace.js)가 학년도별 최근 메뉴를 기록한다. 사용법 예시는 [guide-examples.js](../dist/guide-examples.js)에 있다. |
+| 공통 탐색·로고·푸터 | [brand.css](../dist/brand.css), [footer.css](../dist/footer.css) | 각 HTML의 헤더·푸터, [로고](../dist/jjabom-logo.svg), [아이콘](../dist/jjabom-icon.svg), [개인정보 처리방침](../dist/privacy.html) |
+| 학교 정보·저장·복원 | [school.js](../dist/school.js) | [school-workspace.js](../dist/school-workspace.js)가 학년도 저장 키, 공통 목록과 전담 모델 연결을 소유한다. |
+| 학사일정과 일별 계산 | [academic.js](../dist/academic.js), [academic-calendar.js](../dist/academic-calendar.js) | 학기·방학 경계는 [academic-year-ranges.js](../dist/academic-year-ranges.js), 교시 조정은 [academic-school-hours.js](../dist/academic-school-hours.js), 최종 일과는 [academic-engine.js](../dist/academic-engine.js)에서 찾는다. |
+| 교육과정 목표·학교자율시간 | [curriculum.js](../dist/curriculum.js), [academic-band-allocation.js](../dist/academic-band-allocation.js) | [교과별 시수표](../dist/academic-report.js)의 추가 버튼과 교육과정 시간 배당이 [같은 편집 양식](../dist/academic-autonomy-editor.js), [자율시간 집계](../dist/academic-autonomy.js)를 사용한다. |
+| 정규 전담·기간·순환 수업 | [generator.html](../dist/generator.html), [app.js](../dist/app.js) | [조건 편집](../dist/settings.js), [주간 배정](../dist/engine.js), [기간 수업](../dist/visits.js), [순환 배정](../dist/rotation.js) |
+| 학급별·교사별·특별실별 예정 시수 | [integrated-schedule.js](../dist/integrated-schedule.js) | [학급별 보고서](../dist/academic-class-report.js)에서 반·날짜별 결과와 변경 내역을 표시하고 [학기별 학급 교시 교환](../dist/academic-class-exchange.js)을 연다. |
+
+## 3. 저장된 자료와 이전 버전 읽기
+
+저장은 같은 출처의 `localStorage`를 사용한다. 표시 이름을 바꿔도 연결이 이어지도록 학급·교사·특별실을 ID로 참조한다. `SchoolWorkspace.readPlan(year)`으로 학사 자료를 읽고, `syncModel(year, model, term)`으로 학교의 공통 목록과 학기 시작 시점의 교시·기본시간표를 전담 모델에 연결한다. 학년별로 반을 추가할 때 `classesToAdd`는 지정한 총 학급 수에서 부족한 반만 반환한다.
+
+| 키 | 저장 범위 |
 | --- | --- |
-| 홈, 학년도별 최근 작업과 사용법 | [index.html](../dist/index.html), [home.js](../dist/home.js), [home-workspace.js](../dist/home-workspace.js), [home.css](../dist/home.css), [guide-examples.js](../dist/guide-examples.js) |
-| 짜봄 로고·아이콘, 업무 탐색, 푸터와 정보 처리 안내 | [가로 로고](../dist/jjabom-logo.svg), [탭 아이콘](../dist/jjabom-icon.svg), [brand.css](../dist/brand.css), [footer.css](../dist/footer.css), [privacy.html](../dist/privacy.html) |
-| 학교 화면, 공통 목록과 학년도 자료 저장 | [school.js](../dist/school.js), [school-workspace.js](../dist/school-workspace.js) |
-| 학사 화면과 학년별 자료 구성, 날짜별 수업 판정 | [academic.js](../dist/academic.js), [academic-grades.js](../dist/academic-grades.js), [academic-engine.js](../dist/academic-engine.js) |
-| 달력 편집, 학기와 방학, 졸업식·종업식 | [academic-calendar.js](../dist/academic-calendar.js), [academic-periods.js](../dist/academic-periods.js), [academic-year-ranges.js](../dist/academic-year-ranges.js), [academic-year-end.js](../dist/academic-year-end.js) |
-| 교과 기준, 학년군 2개년 배당, 학교자율시간 | [curriculum.js](../dist/curriculum.js), [academic-band-allocation.js](../dist/academic-band-allocation.js), [academic-autonomy.js](../dist/academic-autonomy.js) |
-| 학기별 학급 수업 교환, 날짜별 전담 배정과 예정 시수 | [academic-class-exchange.js](../dist/academic-class-exchange.js), [integrated-schedule.js](../dist/integrated-schedule.js), [academic-class-report.js](../dist/academic-class-report.js) |
-| 학년·전교 보고서, 자료·대상·기간 선택, 출력 미리보기 | [academic-report.js](../dist/academic-report.js), [academic-school-report.js](../dist/academic-school-report.js), [academic-export-tables.js](../dist/academic-export-tables.js), [academic-exports.js](../dist/academic-exports.js), [academic-output.css](../dist/academic-output.css) |
-| 생성기 화면, 반응형 레이아웃, 인쇄 스타일 | [generator.html](../dist/generator.html), [style.css](../dist/style.css), [generator.css](../dist/generator.css) |
-| 학급·교사·과목 편집, 시수와 시간 조건 입력 | [settings.js](../dist/settings.js), [settings.css](../dist/settings.css) |
-| 기간 수업의 날짜 계산·충돌 확인, 등록 화면 | [visits.js](../dist/visits.js), [visit-editor.js](../dist/visit-editor.js), [visit-editor.css](../dist/visit-editor.css) |
-| 강사 방문 일정과 반별 목표 차시의 순환 배정 | [rotation.js](../dist/rotation.js), [rotation-editor.js](../dist/rotation-editor.js) |
-| 입력 검증, 시간 조건 판정, 배정 탐색 | [engine.js](../dist/engine.js) |
-| 저장 및 복원, 필터, 시간표 렌더링, 다운로드 | [app.js](../dist/app.js) |
-| 한글·엑셀 문서 구조와 ZIP 패키징 | [hwpx.js](../dist/hwpx.js), [xlsx.js](../dist/xlsx.js), [zip.js](../dist/zip.js) |
+| `sigan.school.v1.<연도>` | 학교명, 학급·교사·특별실, 학년별 월~금 기본 교시, 공통 정보의 `revision` |
+| `sigan.academic.v2.<연도>` | 해당 학년도의 일정, 학년별 시간표 버전, 교시 조정과 학급별 예외. 기존 `sigan.academic.v1.<연도>`도 읽는다. |
+| `sigan.school.timetable.v1.<연도>.<학기>` | 초안 `model`·`result`, 조회할 주의 월요일 `weekStart`, 장소 표시 설정 `showLocations`, 마지막 적용본 `confirmed` |
+| `sigan.academic.band.v1.<첫 연도>.<낮은 학년>` | 같은 학생 집단의 2개년 배당. 2027학년도 3학년과 2028학년도 4학년은 `2027.3`을 공유한다. |
+| `sigan.timetable.v1` | 독립 생성기의 모델·시간표·조회 설정 |
+| `sigan.school.activeYear`, `sigan.academic.view`, `jjabom.home.last-view.v1.<연도>` | 선택 학년도, 학사 화면 연도·월, 홈에서 이어갈 최근 업무 |
 
-각 화면은 `defer` 스크립트를 HTML에 적힌 순서대로 실행한다. 예를 들어 `zip.js`가 공통 ZIP 작성기를 등록하고, 두 문서 작성기가 로드된 뒤 생성기의 `app.js`가 다운로드 버튼을 연결한다. 공용 모듈의 경로나 의존성을 바꿀 때는 그 모듈을 사용하는 모든 HTML의 로드 순서를 확인한다.
+**이전 학사 화면과 자료.** 학년별 기본시간표 편집 메뉴는 제거되었다. 예전 즐겨찾기 `#week`와 홈의 최근 업무 값 `week`는 교과별 시수표 `#report`로 연결한다. 학년·학급의 `versions[].week`에는 적용일별 수업 칸이 남아 있다. 기존 교과·교사 배정은 날짜별 시수, 전담 배정 가능 교시, 학급 교시 교환, 백업 복원에서 계속 읽는다. 새 학교에서는 요일별 운영 교시를 입력하고 교과가 비어 있는 칸은 미배정으로 집계한다. [학년 자료 읽기](../dist/academic-grades.js) · [학교·전담 연동](../dist/school-workspace.js)
 
-## 학년도 저장 구조와 백업
+**독립 생성기 자료 이전.** `importLegacy`는 독립 생성기 자료를 선택한 학교의 1학기 초안으로 가져온다. 학급과 교사의 연결을 맞추고 `confirmed`는 비워 둔다. 이전 전담 모델을 읽을 때는 선택 목록인 `rooms`, `visits`가 없는 경우와 학급의 명시적 `grade`가 없는 경우도 처리한다. `gradeOf`는 예전 학급 이름인 `3학년 1반`, `3-1`에서 학년을 복원한다.
 
-| 브라우저 저장 키 | 내용 |
-| --- | --- |
-| `sigan.school.v1.<학년도>` | 학교명, 학급·교사·특별실 ID, 학년별 월~금 교시 수, 수정 번호 `revision` |
-| `sigan.academic.v2.<학년도>` | 2학기 시작일, 학년별 기본시간표 버전, 학급별 변경, 일정과 시수 설정 |
-| `sigan.school.timetable.v1.<학년도>.<학기>` | 전담 편성안의 `model`, `result`, 조회 설정과 마지막 적용본 `confirmed` |
-| `sigan.academic.band.v1.<첫 학년도>.<낮은 학년>` | 같은 학생이 두 해에 걸쳐 사용하는 학년군 배당. 예를 들어 2027학년도 3학년과 2028학년도 4학년은 `2027.3`을 공유한다. |
-| `sigan.timetable.v1` | 독립 생성기에 저장한 주간표와 조회 설정 |
-| `sigan.school.activeYear`, `sigan.academic.view` | 선택한 학교 학년도, 학사 화면에서 열었던 학년도와 달 |
-| `jjabom.home.last-view.v1.<학년도>` | 저장한 학교에서 마지막으로 연 학사 메뉴 또는 1·2학기 전담 편성안 |
+**여러 자료를 함께 저장하는 경로.** 학교 정보 수정은 두 학기의 초안·적용본과 학사 자료에서 사용 중인 ID를 확인한다. 전담 모델의 `integration.revision`이 학교 정보의 현재 수정 번호와 다르면 저장을 중단한다. `commit(entries)`는 먼저 값을 직렬화하고 쓰기 도중 용량 오류가 나면 이번에 쓴 키를 역순으로 복구한다. 다른 창에서 자료를 바꿨다는 메시지가 나오면 화면을 새로 고쳐 최신 자료에서 변경을 재현한다.
 
-`SchoolWorkspace.syncModel`은 학급·교사·특별실을 학교의 ID에 맞추고 선택 학기 시작일에 유효한 기본시간표와 학년별 교시 수를 전담 모델에 연결한다. 학교 자료가 갱신되어 모델의 수정 번호가 오래되면 저장 시 새로고침을 요청한다. 학교 기본정보를 수정할 때는 양 학기의 배정과 적용본, 학사일정에서 사용 중인 학급·교사·특별실을 점검한다.
+**백업의 범위.** `sigan.school.backup.v1` JSON에는 한 학년도의 프로필, 학사 계획, 두 학기의 초안·적용본, 연결된 학년군 기록이 들어간다. 복원기는 형식과 연도, 학사 행·이벤트, 초안 및 적용본의 전담 모델을 검사한 뒤 해당 연도와 연결 학년군 키를 기록한다. 이름을 변경해도 기존 저장 키와 식별 형식을 유지한다. 사용자가 다른 브라우저로 이동하는 절차는 [학년도 백업과 복원](BACKUP_AND_RESTORE.md)에 있다.
 
-학교 기본정보 화면의 JSON 백업에는 학교 목록, 학사 계획, 두 학기의 편성안·적용본, 해당 연도와 연결된 학년군 배당이 들어간다. `SchoolWorkspace.restore`는 백업 형식 `sigan.school.backup.v1`과 학년도·학사 자료·전담표의 구조를 검사한 뒤 해당 연도에 기록한다. 여러 키를 갱신하다 저장 용량 오류가 발생하면 성공한 쓰기를 역순으로 되돌린다. 기존 독립 전담표를 가져오면 1학기 편성안에 복사하고 학급·교사 참조를 연결한다.
+## 4. 잘못된 시수 한 칸을 추적하기
 
-## 학사일정과 전담표의 결합
+먼저 **학년도, 학기, 학급, 실제 날짜, 교시**를 기록한다. 다음 순서로 같은 칸을 좁혀 가면 어느 단계에서 결과가 달라졌는지 확인할 수 있다.
 
-1. `AcademicEngine.resolveDay`가 해당 학년도 3월 1일부터 이듬해 2월 말까지 날짜별로 유효한 기본시간표와 전교·학년·학급 일정을 읽는다. 휴업·등교, 수업 요일 변경, 교시 조정과 행사 대체가 그날의 수업 칸을 결정한다.
-2. 전담 생성기에서 **학사일정에 적용**하면 현재 학기의 `{model, result}`를 복사해 `confirmed`에 저장한다. 다음 편성안을 편집하는 동안 학사 화면은 마지막 적용본을 읽는다. 적용을 해제하면 학사 화면의 집계는 기본시간표와 학사일정으로 돌아간다.
-3. `IntegratedSchedule.createProjector`는 학급별 날짜의 수업 칸에 학기 전담표와 그날의 기간·순환 수업을 반영한다. 날짜가 지정된 수업을 반복 주간표보다 먼저 배치하고 교사와 특별실이 겹치는지 확인한다. 휴업·단축·행사 등으로 바뀐 배정은 `impacts`에 남긴다. 날짜와 학급이 같은 최종 수업 칸을 기준으로 학생의 시수, 담당 교사와 특별실의 사용 시수를 집계한다.
+1. **달력의 수업일과 수업 칸.** `AcademicEngine`은 3월 1일부터 다음 해 2월 말까지 계산한다. `plan.secondTerm`부터 2학기다. 등교·휴업 판정에서는 학급 지정이 학년 지정에, 학년 지정이 전교 지정에 우선하고 같은 범위에서는 등교가 우선한다. 수업 요일 변경, 교시 수 조정, 행사 대체는 각각 판정한다. 서로 다른 요일이나 교시 수를 같은 날 요구하면 충돌 목록을 확인한다. 기본 공휴일이 제공되는 학년도는 2026·2027년이다. [학사 엔진](../dist/academic-engine.js) · [공휴일 데이터](../dist/academic-holidays.js)
+2. **학년 공통표와 학급 예외.** 학년 공통 교과 시수표의 **편성**은 학년에 저장된 수업 칸과 공통 학사일정을 날짜별로 계산한 값이다. **목표**는 교육과정 배당과 학기 목표에서 읽는다. **학급별 통합 시수**에는 해당 반의 교시 교환·행사와 적용한 전담 수업까지 반영된다. 연간 운영 교시에는 교과 미배정 칸도 포함되므로 교과 합계가 작으면 미배정 수를 본다. [학년 집계](../dist/academic-engine.js) · [학급 집계](../dist/academic-class-report.js)
+3. **초안과 적용본.** 초안을 생성하고 저장하면 해당 학기의 `model`·`result`가 바뀐다. **학사일정에 적용**해야 그 순간의 두 값을 복제해 `confirmed`에 넣는다. 이후 초안을 다시 편성해도 학사 집계는 이전 적용본을 읽는다. **적용 해제**는 선택 학기의 적용본을 비우며 초안은 다시 편집할 수 있다. [생성기](../dist/app.js) · [학사 화면의 학기별 조회](../dist/academic.js)
+4. **실제 날짜의 최종 수업.** `IntegratedSchedule.createProjector`는 해당 학기의 적용본과 학사 일과를 합쳐 날짜별·학급별 수업 칸을 만든다. 행사 대체, 날짜를 지정한 기간·순환 수업, 반복 전담 수업의 관계와 교사·특별실 점유를 확인한다. 제거·변경된 수업에는 `impacts`에 날짜·교시·사유가 남는다. 학생 교과는 최종 수업 한 칸을 한 번만 집계한다. 교사·특별실은 그 칸에 연결된 자원으로 따로 집계한다. [날짜별 결합 로직](../dist/integrated-schedule.js)
 
-예를 들어 금요일에 월요일 시간표를 운영하면 정규 전담 수업은 월요일 배치를 따라간다. 금요일 방문 수업과 교사 불가 시간, 특별실 고정 사용은 실제 금요일을 기준으로 판정한다. [통합 편성 테스트](../tests/integrated-schedule.test.cjs)
+예를 들어 **금요일에 월요일 시간표로 수업**하면 정규 전담은 월요일 배치를 따라간다. 그 금요일 방문 수업, 교사의 불가 시간, 특별실 고정 사용은 실제 금요일을 기준으로 판정한다. 이 사례는 화면의 주간표만으로 설명하기 어렵다. 날짜별 조회와 학급 보고서에서 같은 반의 변경 사유를 대조할 수 있다. [통합 회귀 테스트](../tests/integrated-schedule.test.cjs)
 
-## 편성 모델과 슬롯 번호
+학교자율시간은 목표와 편성을 나눠 검증한다. 예를 들어 3학년의 2학기에 국어 관련 활동 7차시를 추가하면, 학년군 기록에 활동을 저장하고 해당 학기를 운영 학기로 설정한다. 교과별 시수표의 학교자율시간(국어) 2학기 목표는 7차시다. 해당 교과로 편성한 날짜별 수업 칸이 하나도 없으면 편성은 0, 차이는 −7이다. 과거 연간 시수만 있는 항목은 학기 미지정으로 읽고 운영 학기를 지정하기 전까지 연간 목표에 포함한다. [학교자율시간 계산](../dist/academic-autonomy.js) · [이전 자료·학기 집계 테스트](../tests/academic-autonomy.test.cjs)
 
-학급 관리의 숫자 입력은 학년별 총 학급 수다. `classesToAdd(classes, counts)`는 기존 학급의 명시 학년 또는 이름에서 읽은 학년을 기준으로 부족한 반만 반환한다. 편집 화면은 새 반에만 ID를 부여하므로 기존 수업과 특별실 고정 사용이 참조하는 학급 ID가 유지된다.
+## 5. 전담 편성의 입력과 충돌 진단
 
-| 필드 | 의미 |
-| --- | --- |
-| `classes`, `teachers`, `subjects` | 각 항목은 고유한 문자열 `id`와 `name`을 갖는다. 학급의 `grade`는 선택 항목이며 1~6학년을 지원한다. 교사의 `blocked`와 학급별 `classBlocked[classId]`는 수업 불가 슬롯 목록이다. |
-| `requirements` | 항목 하나에 `id`, `classId`, `teacherId`, `subjectId`, 주당 시수 `hours`와 선택 항목 `roomId`를 둔다. 시수는 양의 정수다. `consecutive`를 켜면 같은 날 연속 두 교시씩 묶으며 주당 시수는 짝수여야 한다. 같은 교사 ID로 여러 학년과 과목의 배정을 등록할 수 있다. |
-| `rooms` | 각 실은 `id`, `name`, 사용 불가 슬롯 `blocked`와 고정 사용 목록 `bookings`를 갖는다. 고정 사용은 사용명 `label`, 슬롯 `slot`과 선택 학급 `classId`를 가지며 같은 시간에 실과 지정 학급을 점유한다. 이전 저장 데이터에는 이 목록이 없을 수 있다. |
-| `visits` | 기간 수업 목록이다. 한 건은 `{id, teacherId, role, title, classId, roomId?, start, end, slot}`로 저장한다. `teacherId`와 `classId`는 기존 담당자·학급을 참조하고 `roomId`는 선택한 특별실을 참조한다. 이전 모델에는 `visits`가 없을 수 있다. |
-| `periods` | 하루 교시 수를 1~8 중에서 선택한다. 현재 교시 범위를 벗어난 슬롯은 이번 편성 후보에서 제외된다. |
-| `spreadDays` | 켜면 같은 학급·과목의 수업을 하루 한 묶음까지 배정한다. 연속 2차시는 한 묶음으로 취급하며 담당 교사가 여러 명이어도 같은 학급·과목으로 계산한다. |
-| `timeRules` | 학년·과목별 시간 조건 목록이다. 각 항목에는 `id`, `grade`, `subjectId`, `mode`, `slots`가 필요하다. `minimum` 모드는 최소 시수 `hours`도 받는다. |
+한 정규 배정(`requirements`)은 학급·담당자·과목의 ID, 주당 `hours`, 선택한 `roomId`를 갖는다. 한 교사·학급·특별실은 같은 슬롯에 한 번만 배정할 수 있다. 교사 주당 상한, 교사·학급·특별실의 불가 시간과 특별실 고정 사용도 후보를 줄인다. 학급을 지정한 특별실 고정 사용은 그 반도 점유한다.
 
-슬롯 번호는 항상 **요일 인덱스 × 8 + 교시 인덱스**다. 월요일과 1교시의 인덱스는 각각 0이다. 하루 6교시를 선택해도 화요일 1교시는 8, 목요일 2교시는 25다. 저장된 모델에서 `grade`가 비어 있으면 `gradeOf`가 `3학년 1반`, `3-1` 같은 이름에서 학년을 읽는다. 이름으로 판별하기 어려운 학급에는 학년을 직접 지정한다.
+슬롯은 **요일 인덱스 × 8 + 교시 인덱스**다. 월요일과 1교시의 인덱스가 각각 0이다. 하루 6교시 모델에서도 화요일 1교시는 8, 목요일 2교시는 25다. 정규 주간표의 상한은 8교시이고, 학사일정의 날짜별 표는 주말 등교와 9·10교시까지 표현한다.
 
-기간 수업의 `start`와 `end`는 양끝 날짜를 포함하는 `YYYY-MM-DD` 값이다. 예를 들어 `start: '2026-04-06', end: '2026-04-20', slot: 1`이면 4월 6일·13일·20일 월요일 2교시에 열린다. 1회 수업은 시작일과 종료일이 같다. 두 기간 수업은 같은 슬롯에서 실제 수업 날짜가 겹치고 담당자·학급·특별실 중 하나 이상을 함께 쓸 때 충돌한다.
-
-독립 생성기는 현재 정규 수업과 충돌하는 기간 수업을 등록 단계에서 안내하고, 주간표를 다시 편성할 때 기간 수업이 사용할 담당자·학급·특별실의 슬롯을 제외한다. 학교 연동 모드에서는 기간 수업이 열리는 실제 날짜에 전담표와의 중복을 판정한다. 정규 수업 배정이 없어도 기간 수업이 있으면 날짜를 선택해 주간표를 조회하고 출력할 수 있다.
-
-다음은 3학년 각 반의 영어 수업 중 주 1차시 이상을 화·목 1~2교시에 배정하는 예다.
+**시간 조건 재현 예시.** 독립 생성기 페이지의 브라우저 콘솔에서 다음 코드를 실행하면 3학년 영어가 있는 각 반에 화·목 1~2교시 중 최소 한 차시를 요구한다. 콘솔에서 만든 모델은 화면 자료에 저장되지 않는다.
 
 ```js
 const model = TimetableEngine.defaultModel();
@@ -104,59 +95,39 @@ const result = TimetableEngine.generate(model);
 console.log(result.ok ? result.lessons : result.message);
 ```
 
-`only` 조건이 여러 개면 모두에 포함된 슬롯만 사용할 수 있다. `minimum`은 해당 과목을 배우는 각 반에 적용하며, 한 반의 여러 담당 교사가 맡은 시수를 합산한다. 두 최소 시수 조건의 시간대가 겹치면 그 시간에 편성된 한 수업을 양쪽에 산입한다.
+- `only`가 겹치면 모두 충족하는 슬롯만 남는다. `minimum`은 한 반의 해당 과목을 여러 교사가 담당해도 합산하고, 시간대가 겹치는 여러 최소 조건에 같은 한 차시를 산입할 수 있다.
+- `consecutive`는 하루 연속 두 교시를 한 묶음으로 편성하므로 주당 시수는 짝수다. `spreadDays`를 켜면 같은 반·과목을 하루 한 묶음까지 배정한다.
+- 기간 수업은 양끝 날짜 포함이다. 예를 들어 `start='2026-04-06'`, `end='2026-04-20'`, `slot=1`은 세 번의 월요일 2교시다. 독립 생성기는 기간 수업이 쓰는 자원의 슬롯을 정규 주간표에서 제외한다. 학교 연동 모드는 실제 수업 날짜에 중복을 판정한다. 순환 계획은 `model.rotations`에, 확정한 각 차시는 `rotationId`를 가진 하루짜리 `model.visits`에 저장한다. [기간 수업](../dist/visits.js) · [순환 수업](../dist/rotation.js)
 
-### 탐색과 실패 진단
+`TimetableEngine.validate(model)`은 유효한 입력에 `null`을 반환한다. `generate`가 성공하면 `result.lessons`의 `requirementId`로 원래 배정을 찾는다. 실패했으면 먼저 `result.message`, 있으면 `result.conflict`의 교사·반·특별실·조건과 가능 슬롯을 본다. 조건 부족은 해당 편집 항목에서 수정한다. 탐색 시간 초과는 약 1.4초의 예산을 최대 세 번의 시도로 나누어 쓴 결과다. 이 경우에는 재생성으로 다른 후보 순서를 시도할 수 있다. 테스트는 특정 배치의 스냅샷 대신 총시수, 자원 중복, 허용 시간 충족을 검사한다. [탐색·진단](../dist/engine.js) · [조건 회귀 테스트](../tests/time-rules.test.cjs)
 
-`TimetableEngine.validate(model)`은 입력 형태와 ID 참조를 확인해 정상 입력에 `null`을 반환한다. `generate(model)`은 학급·교사·특별실 가용 시간과 시수를 먼저 비교하고, 남은 칸이 적은 수업과 최소 시수 조건을 고려해 되돌아가기 탐색을 수행한다. 성공하면 `{ok: true, lessons}`를 반환한다. 각 수업에는 배정 원본의 `requirementId`, 담당 교사·학급·과목 ID와 `slot`이 들어 있다. 같은 교사와 같은 학급은 한 슬롯에 각각 한 번만 등장한다.
+## 6. 화면과 내려받은 표 대조하기
 
-후보 순서에는 무작위 요소가 있어 동일 입력으로 여러 시간표가 나올 수 있다. 현재 구현은 약 1.4초의 탐색 예산을 최대 세 번의 시도에 나눠 사용한다. 실패하면 `{ok: false, message}`의 안내를 확인한다. 가능 시간이 부족하다고 표시되면 해당 학급과 교사의 불가 시간, 과목의 허용 시간, 요일 분산을 함께 점검한다. 제한 시간 안내가 표시되면 다시 생성해 볼 수 있다. 테스트에서는 배치 순서보다 총시수·중복·시간대 충족 여부를 단언한다.
-
-## 저장, 조회, 파일 출력
-
-순환 계획은 `model.rotations`에 담당자, 기간, 가능 시간, 제외일과 반별 목표 차시를 저장한다. `dist/rotation.js`는 정규 수업 및 기존 기간 수업과 충돌하는 시간을 제외하고 학급별로 순서를 돌며 자리를 찾는다. 먼저 배정된 반을 다른 가용 시간으로 옮기면 목표를 채울 수 있는 경우에도 대응한다. 확정 차시는 `rotationId`가 있는 하루짜리 `model.visits`로 저장해 주차별 조회와 출력에 반영한다.
-
-생성기의 `weekStart`는 주차 조회의 월요일을 뜻하고 비어 있으면 기본 주간표를 연다. 복원 시 `validSavedLessons`가 수업 시수와 참조, 교사·학급·특별실 중복, 불가 시간, 연속 편성·요일 분산, 학년·과목 시간 조건을 확인한다. 설정을 저장해도 기존 시간표가 유효하면 배치를 유지한다.
-
-`app.js`의 `buildTables`가 화면과 내보내기에 사용할 주간표를 만든다. 각 표의 `rows`는 교시 순서이고, 각 행의 `cells`는 표시할 요일마다 배열 하나를 갖는다. 요일 배열에는 동시에 열리는 수업의 `subject`, `teacher`, `className`이 들어간다. 학교 연동 모드에서 날짜를 선택하면 해당 주의 주말 등교와 학사일정상 9~10교시도 표 크기에 반영한다.
-
-| 기능 | 동작과 점검 위치 |
+| 출력 경로 | 선택 범위와 확인점 |
 | --- | --- |
-| 화면과 인쇄 | 기본 주간표 또는 선택한 주에 대해 전체·교사·반·특별실 보기와 과목 필터를 반영한다. 해당 주의 기간 수업과 표 제목을 인쇄 미리보기와 대조한다. |
-| 한글 전체 다운로드 | `TimetableHwpx.create({title, tables})`가 편집 가능한 HWPX 표를 만든다. 각 시간표는 새 쪽에서 시작하고 긴 표는 여러 쪽에 이어진다. 표 구조는 ZIP 안의 `Contents/section0.xml`에서 확인할 수 있다. |
-| 엑셀 전체 다운로드 | `TimetableXlsx.create({title, tables})`가 표마다 시트 하나를 만든다. 시트 이름은 금지 문자, 길이, 중복을 처리하고 원래 제목은 시트 안에 적는다. 동시 수업이 많으면 같은 교시의 연속 행으로 표시한다. 시트 순서는 `xl/workbook.xml`, 셀과 문자열은 `xl/worksheets/`와 `xl/sharedStrings.xml`에서 확인한다. |
+| 전담 **현재 표 출력** | 선택 주, 전체·교사·학급·특별실 보기, 대상·과목 필터와 장소 표시를 반영한 표를 한글·엑셀·인쇄로 제공한다. `weekStart`가 비면 기본 주간표, 날짜가 있으면 그 월요일의 주차다. |
+| 전담 **전체 다운로드** | 선택한 주의 전체 표와 등록한 모든 교사·반·특별실 표를 만든다. 수업이 없는 대상의 빈 표도 포함한다. `app.js`의 `buildTables`는 각 교시·요일 칸에 동시 수업 목록을 보관한다. |
+| 학사 **내보내기·인쇄 미리보기** | 자료와 대상을 고르면 해당 보고서의 표 묶음을 만든다. 교과별 시수와 개별 학급 통합 시수는 학기를 고를 수 있다. 표 선택은 묶음 중 미리볼 표를 바꾼다. 전교 통합본은 연간 자료, 자료별 한글 파일 모음은 개별 문서를 담은 ZIP이다. [출력 대상과 범위](../dist/academic-exports.js) · [표 구성](../dist/academic-export-tables.js) |
 
-두 **전체 다운로드**는 선택한 주에 대해 등록된 교사, 반, 특별실을 모두 `buildTables`에 넘긴다. 조회 필터를 바꾼 뒤에도 전체 시간표, 교사별 시간표, 반별 시간표, 특별실별 시간표가 등록 순서대로 들어가야 한다. 날짜가 지정된 기간 수업은 해당 주에만 포함되며 수업이 없는 교사·반·특별실에도 빈 주간표가 생긴다. 기본표 편성에 실패해도 등록한 기간 수업이 있으면 날짜별 시간표를 출력할 수 있다. 이때 각 표의 부제에 기본 주간표 미편성 상태를 표시한다. 각 출력기는 브라우저에서 만든 `Blob`을 반환한다.
+학사 출력 목록에서는 **학년별 주간 시수**로 한 주의 학년별 운영 차시를, **학교자율시간 편성표**로 3~6학년의 활동과 목표 시수를 확인한다. 삭제된 **학년별 기본시간표**는 개별 출력 대상에서도 제외되었다. 전담 생성기의 **기본 주간표**는 학기별 전담 수업 배치를 출력한다.
 
-전담 화면의 **현재 표 출력**은 선택한 주와 조회 필터를 반영해 한글·엑셀·인쇄를 제공한다. 학사 화면에서는 `academic-exports.js`가 자료·대상·기간으로 정한 표 묶음을 미리보기, 인쇄, HWPX·XLSX에 전달한다. 표가 여러 개이면 **표 선택**으로 미리볼 한 장을 바꾼다. 전교 통합본은 학년도 전체를 담고, 자료별 한글 파일 모음은 문서를 각각 만들어 ZIP으로 묶는다. 전담표와 학사 보고서는 같은 문서 작성기를 사용한다.
+표 내용이 이미 미리보기에서 잘못됐다면 집계·필터부터 확인한다. 미리보기는 맞고 파일만 다르면 작성기에 넘긴 `tables`를 확인한다. HWPX의 실제 표와 쪽 나눔은 `Contents/section0.xml`에서, XLSX의 시트 순서·셀·문자열은 `xl/workbook.xml`, `xl/worksheets/`, `xl/sharedStrings.xml`에서 추적한다. 두 포맷 모두 브라우저가 ZIP 패키지를 만들어 내려준다. [HWPX 작성기](../dist/hwpx.js) · [XLSX 작성기](../dist/xlsx.js) · [ZIP 작성기](../dist/zip.js)
 
-## 검증 명령
+## 7. 테스트와 배포
 
-저장소 루트에서 Node.js와 Python으로 실행한다. GitHub Actions는 Node.js 24를 사용한다. Python 테스트는 `node` 명령을 호출해 실제 파일을 메모리에 생성하고 표준 라이브러리로 ZIP과 XML을 검사한다.
+저장소 루트에서 다음 두 명령을 실행한다. Node.js는 CI와 같은 24 버전을 기준으로 한다. Python 테스트는 외부 라이브러리 없이 실행된다. 출력 테스트는 `node`를 호출해 실제 파일을 만들고 ZIP·XML 구조를 검사한다. 화면 테스트는 모든 HTML의 짜봄 제목, 로고, 공통 메뉴와 푸터를 점검한다. [공통 화면 테스트](../tests/test_page_brand.py)
 
 ```sh
 node --test
 python -B -m unittest discover -s tests -p "test_*.py" -v
 ```
 
-| 변경한 부분 | 관련 테스트와 확인할 동작 |
-| --- | --- |
-| 학교 자료 저장·이전 | [school-workspace.test.cjs](../tests/school-workspace.test.cjs)에서 기존 자료 가져오기, 두 학기 백업 복원, 저장 실패 시 롤백을 확인한다. |
-| 학사일정·시수 | [academic-engine.test.cjs](../tests/academic-engine.test.cjs), [academic-school-hours.test.cjs](../tests/academic-school-hours.test.cjs), [academic-band-allocation.test.cjs](../tests/academic-band-allocation.test.cjs)에서 일정 충돌, 학년별 운영 교시와 2개년 배당을 확인한다. |
-| 날짜별 전담 수업 | [integrated-schedule.test.cjs](../tests/integrated-schedule.test.cjs)에서 2학기 시작일, 주말 등교, 행사 대체와 실제 요일의 교사·특별실 점유를 확인한다. |
-| 전담 배정 | [time-rules.test.cjs](../tests/time-rules.test.cjs), [visits.test.cjs](../tests/visits.test.cjs), [rotation.test.cjs](../tests/rotation.test.cjs)에서 시간 조건·연속 편성, 기간 겹침과 반별 순환 배정을 확인한다. |
-| 출력 | [test_hwpx.py](../tests/test_hwpx.py), [test_xlsx.py](../tests/test_xlsx.py), [test_academic_export.py](../tests/test_academic_export.py)에서 한글 표, 엑셀 시트, 학사 자료와 한글 이름을 가진 ZIP 내부 파일을 검사한다. |
+- 저장·복원 변경은 이전 모델, 두 학기 적용본, 저장 용량 오류 시 복구를 검사한다. [학교 저장소 테스트](../tests/school-workspace.test.cjs)
+- 달력·시수 변경은 휴업·등교와 단축 교시, 학년군 배당, 학급 교환과 2학기 경계에서 같은 날짜를 대조한다. [학사 엔진](../tests/academic-engine.test.cjs) · [학교 교시](../tests/academic-school-hours.test.cjs) · [학년군 배당](../tests/academic-band-allocation.test.cjs) · [통합 결과](../tests/integrated-schedule.test.cjs)
+- 전담 변경은 정규·기간·순환이 같은 반·교사·실을 요구하는 경우를 검사한다. 출력 변경은 동시 수업, 한글 파일명, 빈 표와 마지막 시트까지 확인한다. [시간 조건](../tests/time-rules.test.cjs) · [기간](../tests/visits.test.cjs) · [순환](../tests/rotation.test.cjs) · [HWPX](../tests/test_hwpx.py) · [XLSX](../tests/test_xlsx.py) · [학사 출력](../tests/test_academic_export.py)
 
-브라우저에서는 학교 기본정보를 저장하고 한 학기의 전담표를 학사일정에 적용한 뒤, 학급별 시수와 날짜별 전담표에서 같은 수업을 찾아본다. 시간 조건을 바꿔 다시 저장하고 새로 고쳐 복원 결과를 비교한다. 출력기를 변경했다면 내려받은 파일을 한글이나 Excel에서 열어 요일 열, 긴 이름, 같은 슬롯의 여러 수업과 마지막 시간표까지 확인한다.
+화면이나 CSS를 바꿨으면 1절의 흐름을 브라우저에서도 재현한다. 특히 초안을 적용한 뒤 같은 학기의 조건을 다시 바꿔 학급 집계가 마지막 적용본을 읽는지 확인한다. 출력 레이아웃을 바꿨으면 실제 한글·Excel이나 인쇄 미리보기에서 긴 이름, 페이지 경계와 열 너비를 확인한다.
 
-## GitHub Pages 배포
+`main` 푸시 또는 **Actions → Verify and deploy Pages → Run workflow**가 배포를 시작한다. `verify` 작업은 Node 24로 `tests/*.test.cjs`, Python으로 `test_*.py`를 실행한다. 두 단계가 성공하면 `dist/`를 Pages 아티팩트로 올리고, `deploy`가 `github-pages` 환경에 게시한다. 저장소의 **Settings → Pages → Build and deployment → Source**는 **GitHub Actions**를 사용한다. [워크플로 정의](../.github/workflows/pages.yml)
 
-배포 대상은 **ll7098ll/jjabom**의 프로젝트 Pages다. 앱을 직접 여는 링크는 `/jjabom/`을 포함한다. [저장소](https://github.com/ll7098ll/jjabom) · [짜봄 서비스](https://ll7098ll.github.io/jjabom/)
-
-`main`에 푸시하면 편성 테스트와 파일 출력 테스트가 실행된다. 둘 다 통과하면 배포 작업이 시작된다. **Actions → Verify and deploy Pages → Run workflow**에서 같은 절차를 수동 실행할 수도 있다. [워크플로 정의](../.github/workflows/pages.yml)
-
-이 프로젝트의 Pages 배포 단위는 `main`의 `dist/` 디렉터리다. 저장소 설정의 **Settings → Pages → Build and deployment → Source**에서 **GitHub Actions**를 선택한다. 워크플로는 `dist/`의 내용을 Pages 아티팩트로 업로드하고 `github-pages` 환경에 배포한다. [GitHub Pages 워크플로 문서](https://docs.github.com/en/pages/getting-started-with-github-pages/using-custom-workflows-with-github-pages)
-
-배포 후 **Actions**에서 대상 커밋의 배포 결과와 사이트 링크를 확인한다. 프로젝트 Pages 주소는 저장소 이름 아래에 놓이므로 자산과 화면 이동에는 상대 경로를 사용한다. 홈에서 학교 기본정보를 열고 학사·전담 화면을 확인한다. 네 화면의 푸터에서 개인정보 처리방침과 **짜봄 GitHub 저장소**를 눌러 각각 새 탭으로 열리는지 확인한다. 이미지나 스크립트가 404를 반환하면 배포 아티팩트의 파일명 대소문자와 HTML의 경로를 대조한다.
-
-이전·새 프로젝트를 모두 같은 브라우저 프로필의 `https://ll7098ll.github.io` 주소로 열면 경로가 달라도 브라우저 저장소를 공유한다. 배포 이름이 바뀌어도 기존 `sigan.*` 키와 백업 형식을 유지한다. 다른 호스트나 브라우저로 옮길 때는 학년도 JSON을 사용한다. [학년도 백업과 복원](BACKUP_AND_RESTORE.md)
+배포 실패는 대상 커밋의 첫 실패 단계부터 확인한다. 테스트가 통과했는데 사이트에서 파일을 못 찾으면 아티팩트의 파일명 대소문자, HTML 상대 경로, 서비스의 `/jjabom/` 경로를 대조한다. 배포 후 홈에서 학사·전담 화면을 열고 새로 고쳐 스크립트와 로고가 모두 로드되는지 확인한다. 같은 `ll7098ll.github.io` 호스트의 프로젝트 경로끼리는 브라우저 저장소를 공유하므로 다른 프로젝트 경로에서도 기존 `sigan.*` 자료가 보일 수 있다. [운영 사이트](https://ll7098ll.github.io/jjabom/) · [저장소](https://github.com/ll7098ll/jjabom)

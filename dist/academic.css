@@ -10,15 +10,13 @@
 .academic :is(.soft-btn,.top-actions button:first-child){background:var(--brand-wash);color:var(--brand-ink);border-color:var(--brand-line)}
 .academic .primary-btn{background:var(--accent);border-color:var(--accent);color:white}
 .academic button:hover:not(:disabled){filter:brightness(.966)}.academic button:disabled{opacity:.55;cursor:default}
-.academic .academic-hero{border-radius:15px;display:flex;align-items:center;justify-content:space-between;min-height:120px;padding:21px 30px;overflow:hidden;position:relative;background:linear-gradient(105deg,#383463,#4e497d 65%,#716b9b);color:#fff}
-.academic .academic-hero:before{content:"";position:absolute;inset:0 0 0 45%;background-image:linear-gradient(#ffffff13 1px,transparent 1px),linear-gradient(90deg,#ffffff13 1px,transparent 1px);background-size:20px 20px;mask-image:linear-gradient(to right,transparent,#000)}
+.academic .academic-hero{display:flex;align-items:center;justify-content:space-between;min-height:120px;padding:21px 30px;overflow:hidden;position:relative;background:var(--jb-paper);color:var(--jb-ink)}
 .academic .academic-hero h1{font-size:clamp(1.65rem,2.4vw,2.25rem);font-weight:750;letter-spacing:-.065em;margin:0}
-.academic .academic-hero p{font-size:.93rem;color:#e9e6f7;margin:5px 0 0}
-.academic .year-stamp{position:relative;display:flex;flex-direction:column;align-items:center;width:82px;border:1px solid #ffffff70;background:#ffffff0d;border-radius:9px;transform:rotate(-5deg);box-shadow:5px 5px 0 #ffffff13;margin-right:17px}
-.academic .year-stamp span:first-child{font-size:1.45rem;letter-spacing:.04em;font-weight:700;padding:8px 4px 3px}.academic .year-stamp span:last-child{font-size:.73rem;border-top:1px solid #ffffff52;padding:3px;width:100%;text-align:center;letter-spacing:.15em}
+.academic .academic-hero p{font-size:.93rem;color:var(--jb-muted);margin:5px 0 0}
+.academic .year-stamp{display:none}
 .academic .context-strip,.academic .summary-strip,.academic .panel-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}
 .academic .context-strip{margin:18px 0 13px}.academic .context-fields{gap:15px}.academic .context-fields label{display:flex;align-items:center;gap:7px;font-size:.81rem;font-weight:650;color:var(--dim)}
-.academic :is(.context-strip,.plan-dialog,.week-panel,.report-panel,.allocation-wrapper) :where(select,input:not([type=checkbox])){min-height:35px;background:white;border:1px solid var(--jb-line);border-radius:7px;padding:6px 9px;font:inherit;color:var(--ink);max-width:100%}
+.academic :is(.context-strip,.plan-dialog,.report-panel,.allocation-wrapper) :where(select,input:not([type=checkbox])){min-height:35px;background:white;border:1px solid var(--jb-line);border-radius:7px;padding:6px 9px;font:inherit;color:var(--ink);max-width:100%}
 .academic .context-fields select{font-weight:650;min-width:73px}.academic .summary-strip{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:0 0 18px}
 .academic .stat{background:#fff;border:1px solid var(--line);border-radius:10px;padding:12px 15px;display:flex;align-items:center;gap:12px;min-width:0}
 .academic .stat-icon{display:grid;place-items:center;width:38px;height:38px;border-radius:11px;background:var(--brand-wash);color:var(--brand-ink)}
@@ -28,8 +26,6 @@
 .academic .panel-heading{align-items:start;flex-wrap:wrap;margin-bottom:17px}.academic h2{font-size:1.23rem;letter-spacing:-.045em}.academic h3{font-size:1rem;letter-spacing:-.025em}
 .academic .hint{font-size:.85rem;line-height:1.6;color:var(--dim);margin:7px 0}.academic .table-scroll{overflow:auto}
 .academic .data-table{width:100%;border-collapse:collapse;font-size:.89rem}.academic .data-table caption{text-align:left;font-weight:700;padding:10px 0}.academic .data-table :is(th,td){border-bottom:1px solid var(--line);padding:9px 10px;text-align:center}.academic .data-table thead th{background:var(--jb-subtle);color:var(--jb-muted);font-weight:650}.academic .data-table td:first-child,.academic .data-table tbody th{text-align:left}
-.academic .week-panel .week-grid{min-width:550px;table-layout:fixed}.academic .week-grid :is(td,th){padding:7px 4px}.academic .week-grid th:first-child{width:56px}.academic .week-grid select{width:100%;font-size:.82rem}.academic .week-grid select.assigned{background:var(--brand-wash);border-color:var(--brand-line);color:var(--brand-ink)}
-.academic .version-bar,.academic .week-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:9px 0}.academic .version-bar label,.academic .week-tools label{display:flex;align-items:center;gap:6px;font-size:.84rem}
 .academic .panel-rule{border:none;border-top:1px solid var(--line);margin:15px 0}.academic .note-line{background:var(--jb-subtle);color:var(--jb-muted);font-size:.84rem;padding:10px 12px;border-radius:7px;line-height:1.55}
 .academic .calendar-check{font-size:.82rem;color:var(--jb-muted);line-height:1.5;margin:-6px 2px 13px}
 .academic .grade-picker,.academic .allocation-next,.academic .hours-terms{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
@@ -43,8 +39,6 @@
 .academic .hours-terms button[aria-pressed=true]{color:var(--brand-ink);background:white;border-color:var(--brand-line);font-weight:750}
 .academic [data-hours-table] table{min-width:530px;font-variant-numeric:tabular-nums}
 .academic [data-hours-table] th{white-space:nowrap}
-.academic .hours-change{display:block;color:var(--brand-ink);font-size:.74rem;font-weight:600}
-.academic .week-change{padding:9px 12px;background:var(--brand-wash);border-inline-start:3px solid var(--brand-ink);font-size:.84rem}
 .academic .class-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:0}
 .academic .class-totals>div{padding:12px;background:var(--jb-subtle);border-radius:8px}
 .academic .class-totals dt{font-size:.8rem;font-weight:700;color:var(--jb-muted)}
@@ -67,8 +61,8 @@
 .school-calendar-workspace .academic-hero p{font-size:.82rem;margin-top:3px;font-variant-numeric:tabular-nums}
 .school-calendar-workspace .year-stamp{display:none}
 .academic #calendar-totals{z-index:1;display:flex;gap:0}
-.academic #calendar-totals>div{padding:0 20px;border-left:1px solid #ffffff38}
-.academic #calendar-totals small{display:block;color:#e8e3f8;font-size:.75rem;white-space:nowrap}
+.academic #calendar-totals>div{padding:0 20px;border-left:1px solid var(--jb-line)}
+.academic #calendar-totals small{display:block;color:var(--jb-muted);font-size:.75rem;white-space:nowrap}
 .academic #calendar-totals strong{font-size:1.35rem;letter-spacing:-.035em;font-variant-numeric:tabular-nums}
 .academic #calendar-totals strong span{font-size:.74rem;margin-left:4px;font-weight:500}
 .school-calendar-workspace #workspace{padding-top:18px}

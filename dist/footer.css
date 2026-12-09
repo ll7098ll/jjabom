@@ -17,6 +17,7 @@
 .jb-footer-info { gap: 4px 10px; }
 .jb-footer-info p { flex-basis: 100%; margin: 0; }
 .jb-footer-info img { display: block; }
+.jb-footer nav [aria-current="page"] { color: var(--brand-ink); font-weight: 700; }
 .jb-footer nav { gap: 2px 16px; }
 .jb-footer nav a {
   display: inline-block;
