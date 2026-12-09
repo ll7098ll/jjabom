@@ -70,8 +70,12 @@
       const counts=new Map();
       for(const s of result.sessions) counts.set(s.classId,(counts.get(s.classId)||0)+1);
       el('result').innerHTML='<h3>배정 미리보기 · '+result.sessions.length+'차시</h3><p>'+config.targets.map(t=>esc(byClass.get(t.classId))+' '+(counts.get(t.classId)||0)+'/'+t.hours+'차시').join(' · ')+'</p><ol>'+result.sessions.map(s=>'<li>'+esc(s.date)+' ('+days[Math.floor(s.slot/8)]+') '+(s.slot%8+1)+'교시 · '+esc(byClass.get(s.classId))+'</li>').join('')+'</ol>';
-      if(result.missing.length) el('feedback').textContent='부족한 차시 · '+result.missing.map(t=>byClass.get(t.classId)+' '+t.hours+'차시').join(', ')+'. 가능한 시간을 추가하세요.';
-      else {preview={sessions:result.sessions,teachers}; el('save').disabled=false;}
+      if(result.missing.length) {
+        el('result').insertAdjacentHTML('beforeend','<h3>부족한 차시</h3><p>'+result.missing.map(t=>esc(byClass.get(t.classId))+' '+t.hours+'차시').join(', ')+'</p>');
+        if(result.conflicts.length>1) el('result').insertAdjacentHTML('beforeend','<h3>겹치는 일정</h3><ol>'+
+          result.conflicts.map(reason=>'<li>'+esc(reason)+'</li>').join('')+'</ol>');
+        el('feedback').textContent=[result.conflicts[0] || '목표 차시를 모두 배정할 수 없습니다.', '가능한 시간을 추가하세요.'].join(' ');
+      } else {preview={sessions:result.sessions,teachers}; el('save').disabled=false;}
       el('result').scrollIntoView({block:'nearest'});
     }
     dialog.addEventListener('input',e=>{
@@ -96,7 +100,7 @@
       if(b.id==='rot-save' && preview) {
         const visits=preview.sessions.map(s=>({id:uid(),rotationId:config.id,title:config.title,role:config.role,teacherId:config.teacherId,classId:s.classId,...(config.roomId?{roomId:config.roomId}:{}),...(config.academicSubjectId?{academicSubjectId:config.academicSubjectId}:{}),start:s.date,end:s.date,slot:s.slot}));
         const draft={...model,teachers:preview.teachers,rotations:[...groups.filter(g=>g.id!==config.id),config],visits:[...(model.visits||[]).filter(v=>v.rotationId!==config.id),...visits]};
-        const issue=dates.validate(draft,schoolPlan ? undefined : lessons);
+        const issue=dates.validate(draft,lessons,schoolPlan);
         if(issue){el('feedback').textContent=issue;return;}
         const error = onSave(draft,visits[0].start);
         if (typeof error === 'string') { el('feedback').textContent = error; return; }

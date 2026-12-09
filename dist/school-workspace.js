@@ -70,7 +70,7 @@
       hours[grade].every(n => Number.isInteger(n) && n >= 0 && n <= 10));
   }
   function validateProfile(profile) {
-    if (!validYear(profile?.year) || !profile.schoolName?.trim() || !validHours(profile.gradeHours))
+    if (!validYear(profile?.year) || typeof profile.schoolName !== 'string' || !profile.schoolName.trim() || !validHours(profile.gradeHours))
       throw new Error('학교명, 학년도와 월~금의 교시 수를 확인하세요.');
     for (const type of catalog) {
       const rows = profile[type];
@@ -82,6 +82,9 @@
     if (profile.teachers.some(t => t.maxWeeklyHours != null &&
         (!Number.isInteger(t.maxWeeklyHours) || t.maxWeeklyHours < 0 || t.maxWeeklyHours > 40)))
       throw new Error('전담교사의 주당 상한은 0~40차시로 입력하거나 비워 두세요.');
+    if (profile.rooms.some(room => room.capacity != null && TimetableVisits.isAuditorium(room) &&
+        (!Number.isSafeInteger(room.capacity) || room.capacity < 1)))
+      throw new Error('강당의 한 교시 최대 학급 수는 1 이상의 정수로 입력하세요.');
   }
   function defaultProfile(year) {
     const raw = rawPlan(year) || {};
@@ -118,6 +121,10 @@
     const row = { id: item.id, name: item.name };
     if (type === 'classes') row.grade = item.grade || TimetableEngine.gradeOf(item);
     if (type === 'teachers' && item.maxWeeklyHours != null) row.maxWeeklyHours = item.maxWeeklyHours;
+    if (type === 'rooms') {
+      if (item.kind != null) row.kind = item.kind;
+      if (item.capacity != null && TimetableVisits.isAuditorium(item)) row.capacity = item.capacity;
+    }
     return row;
   }
   function linkedClass(plan, id) {
@@ -132,14 +139,40 @@
   function usesResource(model, type, id) {
     if (!model) return false;
     const resource = model[type]?.find(row => row.id === id);
-    if (resource?.blocked?.length || resource?.bookings?.length) return true;
+    if (resource?.blocked?.length || resource?.bookings?.length || resource?.allocations?.length) return true;
     const field = { classes: 'classId', teachers: 'teacherId', rooms: 'roomId' }[type];
     if ([...(model.requirements || []), ...(model.visits || [])].some(row => row[field] === id)) return true;
     if (type === 'classes' && (model.classBlocked?.[id]?.length ||
-      model.rooms?.some(room => room.bookings?.some(b => b.classId === id)))) return true;
+      model.rooms?.some(room => room.bookings?.some(b => b.classId === id) ||
+        room.allocations?.some(request => request.classId === id)))) return true;
     return (model.rotations || []).some(row => row[field] === id || (type === 'classes' && row.targets?.some(t => t.classId === id)));
   }
-  function checkRemoved(year, old, next, terms) {
+  function allocationError(model) {
+    if (!model?.rooms?.some(room => room?.allocations !== undefined)) return null;
+    const allocations = globalThis.TimetableRoomAllocations || require('./room-allocations.js');
+    return allocations.validate(model);
+  }
+  function checkRoomCapacity(room, snapshot, label) {
+    const model = snapshot?.model;
+    const stored = model?.rooms?.find(r => r.id === room.id);
+    if (!stored) return;
+    const counts = new Map(TimetableVisits.peakVisitRoomUse(model.visits || []).get(room.id));
+    const add = (slot, units) => counts.set(slot, (counts.get(slot) || 0) + units);
+    for (const booking of stored.bookings || []) add(booking.slot, TimetableVisits.bookingUnits(room, booking));
+    const requirements = new Map(model.requirements.map(req => [req.id, req]));
+    for (const lesson of (snapshot.result?.ok ? snapshot.result.lessons : [])) {
+      const req = requirements.get(lesson.requirementId);
+      if ((req ? req.roomId : lesson.roomId) === room.id) add(lesson.slot, 1);
+    }
+    const capacity = TimetableVisits.roomCapacity(room);
+    for (const [slot, count] of counts) {
+      if (count <= capacity) continue;
+      const day = ['월', '화', '수', '목', '금'][Math.floor(slot / 8)];
+      throw new Error(label + '의 ' + day + '요일 ' + (slot % 8 + 1) + '교시에 ' + room.name +
+        ' 사용 일정이 겹칩니다. 최대 ' + capacity + '개 학급에 맞게 해당 일정을 먼저 변경하세요.');
+    }
+  }
+  function checkResourceChanges(year, old, next, terms) {
     if (!old) return;
     const plan = rawPlan(year) || {};
     for (const type of catalog) {
@@ -149,6 +182,14 @@
           terms.some(term => usesResource(term?.model, type, row.id) || usesResource(term?.confirmed?.model, type, row.id)))
           throw new Error(row.name + '에 연결된 수업이나 일정이 있습니다. 해당 배정을 먼저 변경하세요.');
       }
+    }
+    for (const room of next.rooms) {
+      const prior = old.rooms.find(row => row.id === room.id);
+      if (!prior || TimetableVisits.roomCapacity(room) >= TimetableVisits.roomCapacity(prior)) continue;
+      terms.forEach((term, i) => {
+        checkRoomCapacity(room, term, (i + 1) + '학기 편성안');
+        checkRoomCapacity(room, term?.confirmed, (i + 1) + '학기 적용본');
+      });
     }
   }
   function saveProfile(profile, expectedRevision = null) {
@@ -160,7 +201,7 @@
       commit([[activeKey, profile.year]]);
       return old;
     }
-    checkRemoved(profile.year, old, profile, [loadTimetable(profile.year, 1), loadTimetable(profile.year, 2)]);
+    checkResourceChanges(profile.year, old, profile, [loadTimetable(profile.year, 1), loadTimetable(profile.year, 2)]);
     const next = { ...profile, revision: (old?.revision || 0) + 1 };
     const plan = academicPlan(profile.year, next);
     if (!old || JSON.stringify(old.gradeHours) !== JSON.stringify(next.gradeHours)) plan.gradeHours.base = copy(next.gradeHours);
@@ -190,6 +231,10 @@
       current[type] = profile[type].map(item => {
         const merged = { ...existing.get(item.id), ...item };
         if (type === 'teachers' && item.maxWeeklyHours == null) delete merged.maxWeeklyHours;
+        if (type === 'rooms') {
+          if (item.kind == null) delete merged.kind;
+          if (item.capacity == null) delete merged.capacity;
+        }
         return merged;
       });
     }
@@ -212,12 +257,14 @@
     const old = read(year);
     if (!old || ![1, 2].includes(term) || !payload?.model) throw new Error('학교 기본정보와 학기를 확인하세요.');
     const model = payload.model, next = { ...old };
+    const issue = allocationError(model) || allocationError(payload.confirmed?.model);
+    if (issue) throw new Error(issue);
     for (const type of catalog) next[type] = (model[type] || []).map(item => identity(type, item));
     validateProfile(next);
     const changed = catalog.some(type => JSON.stringify(old[type]) !== JSON.stringify(next[type]));
     if (model.integration?.revision != null && model.integration.revision !== old.revision)
       throw new Error('학교 기본정보가 변경되었습니다. 새로고침한 뒤 다시 편성하세요.');
-    checkRemoved(year, old, next, [payload, loadTimetable(year, term === 1 ? 2 : 1)]);
+    checkResourceChanges(year, old, next, [1, 2].map(n => n === term ? payload : loadTimetable(year, n)));
     const entries = [];
     if (changed) {
       next.revision = (old.revision || 0) + 1;
@@ -242,6 +289,8 @@
     if (!legacy?.model) throw new Error('이 브라우저에 이전 전담시간표가 없습니다.');
     if (read(year)?.legacyImported || loadTimetable(year, 1)) throw new Error('이미 연결한 학년도입니다. 기존 편성 자료를 확인하세요.');
     const next = copy(profile), model = copy(legacy.model);
+    const issue = allocationError(model);
+    if (issue) throw new Error(issue);
     const oldAcademic = get(oldPlanKey(year));
     const academic = rawPlan(year);
     const classPlans = { ...(academic?.classPlans || {}) }, events = [...(academic?.events || [])];
@@ -262,6 +311,10 @@
         } else if (type === 'teachers') {
           teacherAliases.set(item.id, match.id);
           if (item.maxWeeklyHours != null) match.maxWeeklyHours = item.maxWeeklyHours;
+        } else if (type === 'rooms' && (item.kind != null || item.capacity != null)) {
+          if (item.kind != null) match.kind = item.kind;
+          if (item.capacity == null) delete match.capacity;
+          else match.capacity = item.capacity;
         }
       }
       next[type] = merged;
@@ -335,25 +388,41 @@
           ['note','closed','open','weekday','length','replace'].includes(event.type)))
       throw new Error('백업 파일의 학사일정과 기본시간표 형식을 확인하세요.');
   }
-  function validateSnapshot(snapshot) {
+  function validateSnapshot(snapshot, term, applied, profile) {
     if (!snapshot?.model || !['classes','teachers','subjects','requirements'].every(key => Array.isArray(snapshot.model[key])) ||
-        TimetableEngine.validate(snapshot.model) || (snapshot.result != null && (typeof snapshot.result.ok !== 'boolean' ||
+        (snapshot.result != null && (typeof snapshot.result.ok !== 'boolean' ||
         (snapshot.result.ok && (!Array.isArray(snapshot.result.lessons) || snapshot.result.lessons.some(lesson =>
           !lesson || typeof lesson.classId !== 'string' || typeof lesson.teacherId !== 'string' || !Number.isInteger(lesson.slot) ||
           lesson.slot < 0 || lesson.slot >= 40))))))
       throw new Error('백업 파일의 전담 편성 자료를 확인하세요.');
+    const lessons = applied && snapshot.result?.ok ? snapshot.result.lessons : undefined;
+    const issue = TimetableEngine.validate(snapshot.model, lessons) || allocationError(snapshot.model);
+    const label = term + '학기 ' + (applied ? '적용본' : '편성안');
+    if (issue) throw new Error(label + ' · ' + issue);
+    // Sync uses the school catalog after restore. A room or target absent there
+    // would disappear or become an invalid ID on the first open of this term.
+    for (const room of snapshot.model.rooms || []) {
+      if (!room.allocations?.length) continue;
+      if (!profile.rooms.some(item => item.id === room.id) ||
+          room.allocations.some(row => row.classId && !profile.classes.some(cls => cls.id === row.classId))) {
+        throw new Error(label + '의 ' + room.name + ' 사용 배정에 연결된 특별실과 학급을 학교 기본정보에서 확인하세요.');
+      }
+    }
   }
-  function restore(data) {
+  function validateBackup(data) {
     if (data?.format !== 'sigan.school.backup.v1' || data.year !== data.profile?.year ||
-      data.plan?.year !== data.year || !Array.isArray(data.plan.events) || !Array.isArray(data.terms) || data.terms.length !== 2 ||
+      data.plan?.year !== data.year || !Array.isArray(data.plan?.events) || !Array.isArray(data.terms) || data.terms.length !== 2 ||
       data.terms.some(t => t !== null && (!t?.model || !Array.isArray(t.model.requirements))))
       throw new Error('짜봄의 학년도 백업 파일을 선택하세요.');
     validateProfile(data.profile);
     validateBackupPlan(data.plan);
-    for (const term of data.terms) if (term) {
-      validateSnapshot(term);
-      if (term.confirmed) validateSnapshot(term.confirmed);
+    for (const [index, term] of data.terms.entries()) if (term) {
+      if (term.confirmed) validateSnapshot(term.confirmed, index + 1, true, data.profile);
+      validateSnapshot(term, index + 1, false, data.profile);
     }
+  }
+  function restore(data) {
+    validateBackup(data);
     const year = data.year;
     const next = { ...data.profile, revision: (read(year)?.revision || 0) + 1 };
     commit([[profileKey(year), next], [planKey(year), data.plan], ...data.terms.map((t, i) => [tableKey(year, i + 1), t]),
@@ -361,7 +430,7 @@
     return next;
   }
   const api = { grades, yearFromLocation, selectYear, read, defaultProfile, saveProfile, readPlan, savePlan, syncModel, loadTimetable,
-    saveTimetable, legacyTimetable, migration, importLegacy, backup, restore };
+    saveTimetable, legacyTimetable, migration, importLegacy, backup, validateBackup, restore };
   globalThis.SchoolWorkspace = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

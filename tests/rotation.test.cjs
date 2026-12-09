@@ -28,3 +28,24 @@ test('재편성은 해당 그룹만 교체하며 기존 전담·기간 수업과
   assert.equal(plan(model,[{classId:'a',teacherId:'t',slot:0}],config).sessions.length,0);
   delete config.id;assert.equal(plan(model,[],config).sessions.length,1);
 });
+
+test('순환 미리보기는 강당 남은 정원을 사용하고 초과한 날짜·교시·실을 알려 준다', () => {
+  const {model,config} = fixture();
+  model.rooms[0] = {id:'r',name:'강당',capacity:2};
+  config.targets = [{classId:'a',hours:1}];
+  config.end = config.start;
+  config.slots = [0];
+  model.requirements = [{id:'q',classId:'b',teacherId:'other',roomId:'r'}];
+  const weekly = [{requirementId:'q',slot:0}];
+  assert.equal(plan(model,weekly,config).sessions.length, 1);
+  model.rooms[0].bookings = [{slot:0,classId:'c',label:'체육'}];
+  const full = plan(model,weekly,config);
+  assert.equal(full.sessions.length, 0);
+  assert.match(full.conflicts[0], /2026-04-06 1교시.*강당.*2학급.*겹칩니다/);
+  model.rooms[0].bookings = [];
+  model.requirements[0].classId = 'a';
+  assert.match(plan(model,weekly,config).conflicts[0], /1교시.*a.*기존 전담 수업.*겹칩니다/);
+  model.requirements[0].classId = 'b';
+  model.requirements[0].teacherId = 't';
+  assert.match(plan(model,weekly,config).conflicts[0], /1교시.*t 선생님.*기존 전담 수업.*겹칩니다/);
+});

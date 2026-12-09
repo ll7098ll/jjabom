@@ -120,6 +120,10 @@
       if (room.blocked !== undefined && !validSlots(room.blocked)) {
         return room.name + '의 사용 불가 시간을 확인해 주세요.';
       }
+      if (visitCalendar.isAuditorium(room) && room.capacity != null &&
+          (!Number.isSafeInteger(room.capacity) || room.capacity < 1)) {
+        return room.name + '의 동시 사용 학급 수를 1 이상의 정수로 입력해 주세요.';
+      }
     }
     if (model.classBlocked !== undefined &&
         (!model.classBlocked || typeof model.classBlocked !== 'object' || Array.isArray(model.classBlocked))) {
@@ -167,6 +171,10 @@
     return null;
   }
 
+  function slotLabel(slot) {
+    return DAYS[Math.floor(slot / PERIODS)] + '요일 ' + (slot % PERIODS + 1) + '교시';
+  }
+
   function roomCalendar(model) {
     const classNames = new Map(model.classes.map(cls => [cls.id, cls.name]));
     const classBlocks = new Map(Object.entries(model.classBlocked || {}));
@@ -174,12 +182,15 @@
     const bookedClasses = new Set();
     const roomBusy = new Map();
     for (const room of model.rooms || []) {
-      const occupied = new Set(room.blocked);
+      const capacity = visitCalendar.roomCapacity(room);
+      const occupied = new Float64Array(SLOT_COUNT);
+      for (const slot of room.blocked || []) occupied[slot] = capacity;
       roomBusy.set(room.id, occupied);
       if (room.bookings !== undefined && !Array.isArray(room.bookings)) {
         return { message: room.name + '의 고정 사용 목록을 확인해 주세요.' };
       }
       const ids = new Set();
+      const bookingsBySlot = new Map();
       for (const booking of room.bookings || []) {
         if (!booking || typeof booking.id !== 'string' || !booking.id.trim() || ids.has(booking.id)) {
           return { message: room.name + ' 고정 사용에 누락되거나 중복된 식별자가 있습니다.' };
@@ -196,12 +207,17 @@
         if (classId != null && (typeof classId !== 'string' || (classId.trim() && !classNames.has(classId)))) {
           return { message: label + '에 등록된 학급을 선택해 주세요.' };
         }
-        const when = DAYS[Math.floor(slot / PERIODS)] + '요일 ' + (slot % PERIODS + 1) + '교시';
-        if (occupied.has(slot)) {
-          const conflict = room.blocked?.includes(slot) ? '사용 불가 시간' : '다른 고정 사용';
-          return { message: label + '이 ' + when + '의 ' + conflict + '과 겹칩니다.', conflict: {roomId:room.id, classId, slot} };
+        const when = slotLabel(slot);
+        const units = visitCalendar.bookingUnits(room, booking);
+        if (units > capacity - occupied[slot]) {
+          const conflict = room.blocked?.includes(slot) ? '사용 불가 시간' :
+            '다른 고정 사용 ' + bookingsBySlot.get(slot).map(b => '‘' + b.label + '’').join(', ');
+          return { message: label + '이 ' + when + '에 ' + conflict + ' 일정과 겹칩니다. ' + room.name +
+            '의 한 교시 최대 학급 수는 ' + capacity + '개입니다.', conflict: {roomId:room.id, classId, slot} };
         }
-        occupied.add(slot);
+        if (!bookingsBySlot.has(slot)) bookingsBySlot.set(slot, []);
+        bookingsBySlot.get(slot).push(booking);
+        occupied[slot] += units;
         const classSlots = classBusy.get(classId);
         if (classSlots) {
           if (classSlots.has(slot)) {
@@ -216,13 +232,22 @@
     return { classBusy, roomBusy, bookedClasses };
   }
 
-  function validate(model) {
-    return validateFields(model) || roomCalendar(model).message || validateVisits(model);
+  function validate(model, lessons, onConflict) {
+    const fields = validateFields(model);
+    if (fields) return fields;
+    const calendar = roomCalendar(model);
+    if (calendar.message) {
+      if (calendar.conflict) onConflict?.(calendar.conflict);
+      return calendar.message;
+    }
+    const weekly = lessons === undefined ? null : weeklyConflict(model, lessons, calendar);
+    return weekly || validateVisits(model, lessons, onConflict);
   }
 
-  function validateVisits(model, lessons) {
+  function validateVisits(model, lessons, onConflict) {
     if (model.visits === undefined) return null;
-    return visitCalendar ? visitCalendar.validate(model, model.integration ? undefined : lessons) : '기간 수업 모듈을 불러올 수 없습니다.';
+    return visitCalendar ? visitCalendar.validate(model, lessons, undefined,
+      onConflict && (() => onConflict({visits:true}))) : '기간 수업 모듈을 불러올 수 없습니다.';
   }
 
   function pairKey(classId, subjectId) {
@@ -263,22 +288,60 @@
     return [...pairs.values()].every(pair => pair.minima.every(minimum => minimum.count >= minimum.hours));
   }
 
-  function fitsRoomRules(model, lessons) {
-    if (validateFields(model) || !Array.isArray(lessons)) return false;
-    const calendar = roomCalendar(model);
-    if (calendar.message || validateVisits(model, lessons)) return false;
+  function weeklyConflict(model, lessons, calendar) {
+    if (!Array.isArray(lessons)) return '현재 전담 시간표를 확인해 주세요.';
+    const teachers = new Map(model.teachers.map(item => [item.id, item]));
+    const classes = new Map(model.classes.map(item => [item.id, item.name]));
+    const subjects = new Map(model.subjects.map(item => [item.id, item.name]));
+    const rooms = new Map((model.rooms || []).map(item => [item.id, item]));
     const requirements = new Map(model.requirements.map(req => [req.id, req]));
+    const prior = new Map();
+    const roomLessons = new Map();
     for (const lesson of lessons) {
       const req = requirements.get(lesson?.requirementId);
       if (!req || !Number.isInteger(lesson.slot) || lesson.slot < 0 ||
-          lesson.slot >= SLOT_COUNT || lesson.slot % PERIODS >= model.periods) return false;
-      if (!fitsAcademic(model, req, lesson.slot)) return false;
-      if (calendar.classBusy.get(req.classId).has(lesson.slot)) return false;
-      const slots = calendar.roomBusy.get(req.roomId);
-      if (slots?.has(lesson.slot)) return false;
-      slots?.add(lesson.slot);
+          lesson.slot >= SLOT_COUNT || lesson.slot % PERIODS >= model.periods) return '현재 전담 시간표의 수업과 교시를 확인해 주세요.';
+      const { slot } = lesson;
+      const cls = classes.get(req.classId);
+      const teacher = teachers.get(req.teacherId);
+      const room = rooms.get(req.roomId);
+      const label = cls + ' ' + subjects.get(req.subjectId) + '(' + teacher.name + ')';
+      const teacherKey = JSON.stringify(['teacher', req.teacherId, slot]);
+      const classKey = JSON.stringify(['class', req.classId, slot]);
+      const roomKey = JSON.stringify(['room', req.roomId, slot]);
+      const conflict = (resource, other) => slotLabel(slot) + '에 ' + resource + '의 ' + label + ' 수업이 ' + other + '과 겹칩니다.';
+      if (teacher.blocked?.includes(slot)) return conflict(teacher.name + ' 선생님', '수업 불가 시간');
+      if (prior.has(teacherKey)) return conflict(teacher.name + ' 선생님', prior.get(teacherKey) + ' 수업');
+      if (prior.has(classKey)) return conflict(cls, prior.get(classKey) + ' 수업');
+      if (calendar.classBusy.get(req.classId).has(slot)) {
+        const booking = [...rooms.values()].flatMap(r => r.bookings || []).find(b => b.classId === req.classId && b.slot === slot);
+        return conflict(cls, booking ? '특별실 고정 사용 ‘' + booking.label + '’' : '수업 불가 시간');
+      }
+      if (room) {
+        const occupied = calendar.roomBusy.get(room.id);
+        const capacity = visitCalendar.roomCapacity(room);
+        if (occupied[slot] >= capacity) {
+          if (room.blocked?.includes(slot)) return conflict(room.name, '사용 불가 시간');
+          const bookings = (room.bookings || []).filter(b => b.slot === slot)
+            .map(b => '고정 사용 ‘' + b.label + '’(' + (classes.get(b.classId) || '장소 전체') + ')');
+          const uses = bookings.concat(roomLessons.get(roomKey) || []);
+          return slotLabel(slot) + '에 ' + room.name + '(한 교시 최대 ' + capacity + '학급)의 ' + uses.join(', ') +
+            ' 일정과 ' + label + ' 수업이 겹칩니다.';
+        }
+        occupied[slot]++;
+        if (!roomLessons.has(roomKey)) roomLessons.set(roomKey, []);
+        roomLessons.get(roomKey).push(label + ' 수업');
+      }
+      prior.set(teacherKey, label);
+      prior.set(classKey, label);
     }
-    return true;
+    return null;
+  }
+
+  function fitsRoomRules(model, lessons) {
+    if (!Array.isArray(lessons) || validate(model, lessons)) return false;
+    const requirements = new Map(model.requirements.map(req => [req.id, req]));
+    return lessons.every(lesson => fitsAcademic(model, requirements.get(lesson.requirementId), lesson.slot));
   }
 
   function fitsAcademic(model, req, slot) {
@@ -317,11 +380,11 @@
     return true;
   }
 
-  function resource(item, blocked) {
-    const busy = new Uint8Array(SLOT_COUNT);
+  function resource(item, blocked, capacity = 1) {
+    const busy = new Float64Array(SLOT_COUNT);
     for (const slot of blocked || []) busy[slot] = 1;
     return {
-      id: item.id, name: item.name, busy, hours: 0,
+      id: item.id, name: item.name, busy, capacity, hours: 0, available: new Set(),
       daily: new Uint8Array(DAYS.length), byPeriod: new Uint8Array(PERIODS)
     };
   }
@@ -334,22 +397,27 @@
     const classes = new Map(model.classes.map(cls => [cls.id, resource(cls, calendar.classBusy.get(cls.id))]));
     const grades = new Map(model.classes.map(cls => [cls.id, gradeOf(cls)]));
     const teachers = new Map(model.teachers.map(t => [t.id, resource(t, t.blocked)]));
-    const rooms = new Map((model.rooms || []).map(room => [
-      room.id, { ...resource(room, calendar.roomBusy.get(room.id)), available: new Set() }
-    ]));
-    // The standalone planner reserves visits in the repeating timetable. The school calendar resolves them by date.
-    for (const visit of model.integration ? [] : model.visits || []) {
-      const resources = [teachers.get(visit.teacherId), classes.get(visit.classId), rooms.get(visit.roomId)];
-      for (const item of resources) {
-        if (item) {
-          item.busy[visit.slot] = 1;
-          item.hasVisit = true;
-        }
+    const rooms = new Map();
+    const visitPeaks = visitCalendar.peakVisitRoomUse(model.visits || []);
+    for (const room of model.rooms || []) {
+      const item = resource(room, [], visitCalendar.roomCapacity(room));
+      item.busy.set(calendar.roomBusy.get(room.id));
+      for (const [slot, count] of visitPeaks.get(room.id) || []) {
+        item.busy[slot] += count;
+        item.hasVisit = true;
+      }
+      rooms.set(room.id, item);
+    }
+    for (const visit of model.visits || []) {
+      for (const item of [teachers.get(visit.teacherId), classes.get(visit.classId)]) {
+        item.busy[visit.slot] = 1;
+        item.hasVisit = true;
       }
     }
     const subjects = new Map(model.subjects.map(s => [s.id, s.name]));
     const pairs = new Map();
     const groups = [];
+    const mandatory = [];
     for (const req of model.requirements) {
       const cls = classes.get(req.classId);
       const teacher = teachers.get(req.teacherId);
@@ -362,8 +430,8 @@
         pairs.set(key, { ...rules, label, hours: 0, meetings: 0, days: 0, remaining: 0, groups: [], daily: new Uint8Array(DAYS.length) });
       }
       const pair = pairs.get(key);
-      const allowed = slots.filter(s => participants.every(item => !item.busy[s]) &&
-        pair.only.every(allowed => allowed.has(s)) && fitsAcademic(model, req, s));
+      const candidates = slots.filter(s => pair.only.every(allowed => allowed.has(s)) && fitsAcademic(model, req, s));
+      const allowed = candidates.filter(s => participants.every(item => item.busy[s] < item.capacity));
       const width = req.consecutive ? 2 : 1;
       const available = req.consecutive ? allowed.filter(s => s % PERIODS + 1 < model.periods && allowed.includes(s+1)) : allowed;
       const days = available.reduce((mask, s) => mask | (1 << (s >> 3)), 0);
@@ -371,6 +439,12 @@
       if (req.hours > capacity) {
         const conflict = {teacherId:req.teacherId, classId:req.classId, roomId:req.roomId, availableSlots:allowed,
           ruleId:(model.timeRules || []).find(rule => rule.mode === 'only' && rule.grade === grades.get(req.classId) && rule.subjectId === req.subjectId)?.id};
+        // If every candidate is needed, report the already occupied period and resource.
+        const occupied = req.hours >= candidates.length && candidates.find(slot => !allowed.includes(slot));
+        if (typeof occupied === 'number') {
+          const message = validate(model, [{requirementId:req.id, slot:occupied}]);
+          if (message) return {conflict:{...conflict, slot:occupied}, message};
+        }
         if (req.consecutive) return {conflict, message:label+' 수업을 주 '+req.hours+'차시, 2차시씩 연속으로 배정할 수 없습니다. 같은 날 연이어 가능한 두 교시를 확인하세요.'};
         if (model.integration) return { conflict, message: label + ' 수업은 주 ' + req.hours + '차시가 필요하지만 배정할 수 있는 시간은 최대 ' + capacity +
           '차시입니다. 학년별 요일 시수, 다른 교과가 이미 배정된 교시, 교사·특별실의 가능 시간을 확인하세요.' };
@@ -393,9 +467,9 @@
         return { conflict, message: label + ' 수업은 주 ' + req.hours + '시간이 필요하지만 ' +
           teacher.name + ' 선생님과 함께 배정할 수 있는 시간은 최대 ' + capacity + '시간입니다.' };
       }
-      for (const item of participants) item.hours += req.hours;
-      if (room) {
-        for (const slot of allowed) room.available.add(slot);
+      for (const item of participants) {
+        item.hours += req.hours;
+        for (const slot of allowed) item.available.add(slot);
       }
       pair.hours += req.hours;
       pair.meetings += req.hours / width;
@@ -404,19 +478,28 @@
       const group = { req, cls, teacher, participants, pair, available, width, remaining: req.hours, excluded: new Uint8Array(SLOT_COUNT) };
       groups.push(group);
       pair.groups.push(group);
+      if (allowed.length === req.hours) {
+        for (const slot of allowed) mandatory.push({requirementId:req.id, slot});
+      }
+    }
+    if (mandatory.length > 1) {
+      const message = validate(model, mandatory);
+      if (message) return {message};
     }
     for (const room of rooms.values()) {
-      if (room.hours > room.available.size) {
-        return { conflict:{roomId:room.id,availableSlots:[...room.available]}, message: '특별실 ' + room.name + '에 주 ' + room.hours + '시간을 배정해야 하지만, 이 수업들이 사용할 수 있는 시간은 ' +
-          room.available.size + '시간입니다. 특별실 지정이나 사용 가능 시간을 조정해 주세요.' };
+      const available = [...room.available].reduce((total, slot) => total + (room.capacity - room.busy[slot]), 0);
+      if (room.hours > available) {
+        return { conflict:{roomId:room.id,availableSlots:[...room.available]}, message: '특별실 ' + room.name + '에 주 ' + room.hours + '차시가 겹쳐 가능한 ' +
+          available + '차시를 초과합니다. 특별실 지정이나 사용 가능 시간을 조정해 주세요.' };
       }
     }
     for (const person of [...classes.values(), ...teachers.values()]) {
-      const count = slots.reduce((total, s) => total + (person.busy[s] ? 0 : 1), 0);
-      if (person.hours > count) {
+      const availableSlots = [...person.available].sort((a,b) => a-b);
+      if (person.hours > availableSlots.length) {
         const kind = teachers.get(person.id) === person ? 'teacherId' : 'classId';
-        return { conflict:{[kind]:person.id,availableSlots:slots.filter(slot => !person.busy[slot])}, message: person.name + '의 주당 수업은 ' + person.hours +
-          '시간이고 가능한 시간은 ' + count + '시간입니다. 시수 또는 수업 불가 시간을 조정해 주세요.' };
+        const times = availableSlots.length <= 5 ? '(' + availableSlots.map(slotLabel).join(', ') + ')' : '';
+        return { conflict:{[kind]:person.id,availableSlots}, message: person.name + '의 주당 수업 ' + person.hours +
+          '차시를 배정할 수 있는 교시는 ' + availableSlots.length + '개' + times + '여서 수업 시간이 겹칩니다. 시수 또는 배정 시간을 조정해 주세요.' };
       }
     }
     if (model.spreadDays) {
@@ -440,7 +523,8 @@
   }
 
   function isFree(group, slot, spreadDays) {
-    return !group.excluded[slot] && group.participants.every(item => !item.busy[slot] && (group.width === 1 || !item.busy[slot+1])) &&
+    return !group.excluded[slot] && group.participants.every(item => item.busy[slot] < item.capacity &&
+      (group.width === 1 || item.busy[slot+1] < item.capacity)) &&
       !(spreadDays && group.pair.daily[slot >> 3]);
   }
 
@@ -537,7 +621,7 @@
     const day = slot >> 3;
     const period = slot % PERIODS;
     for (const participant of group.participants) {
-      participant.busy[slot] = change > 0 ? 1 : 0;
+      participant.busy[slot] += change;
       participant.daily[day] += change;
       participant.byPeriod[period] += change;
     }

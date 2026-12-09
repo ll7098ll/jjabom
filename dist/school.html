@@ -7,7 +7,7 @@
   <link rel="stylesheet" href="footer.css">
   <script defer src="academic-engine.js"></script><script defer src="academic-grades.js"></script>
   <script defer src="academic-holidays.js"></script><script defer src="visits.js"></script><script defer src="engine.js"></script>
-  <script defer src="school-workspace.js"></script><script defer src="school.js"></script>
+  <script defer src="room-allocations.js"></script><script defer src="school-workspace.js"></script><script defer src="school.js"></script>
 </head>
 <body>
   <a class="skip" href="#main">본문으로 이동</a>
@@ -31,7 +31,7 @@
       </section>
       <section class="panel" aria-labelledby="resources-title"><h2 id="resources-title">전담교사와 특별실 <small>선택</small></h2><p>담당 수업과 사용 가능 시간은 전담시간표에서 정할 수 있어요.</p>
         <div class="resources"><div><h3>전담교사·강사</h3><div id="teachers"></div><button class="add" type="button" data-add="teachers">＋ 교사 추가</button></div>
-          <div><h3>특별실</h3><div id="rooms"></div><button class="add" type="button" data-add="rooms">＋ 특별실 추가</button></div></div>
+          <div><h3>특별실</h3><p>강당의 동시 사용 학급 수는 전담시간표의 특별실 관리에서 정하세요.</p><div id="rooms"></div><button class="add" type="button" data-add="rooms">＋ 특별실 추가</button></div></div>
       </section>
       <p class="error" id="error" role="alert" tabindex="-1"></p>
       <div class="actions"><span id="save-state" role="status"></span>

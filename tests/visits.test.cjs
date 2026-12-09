@@ -118,3 +118,61 @@ test('잘못된 날짜·요일·교시·참조와 중복된 기간 수업 식별
   m.visits = [visit(), visit()];
   assert.match(dates.validate(m), /식별자/);
 });
+
+test('강당 정원은 같은 날짜의 전담·기간 수업·고정 예약을 합산하고, 각 교사와 반은 단독 배정한다', () => {
+  const m = model();
+  m.rooms[0] = {id:'r', name:'본관 강당', capacity:3, bookings:[{slot:0, classId:'c', label:'체조'}]};
+  m.classes.push({id:'c',name:'5-1'},{id:'d',name:'6-1'});
+  m.teachers.push({id:'w',name:'박교사'});
+  m.requirements = [{id:'q', teacherId:'w', classId:'d', roomId:'r'}];
+  const lessons = [{requirementId:'q',slot:0}];
+  m.visits = [visit({end:'2026-12-13'}), visit({id:'v2',classId:'b',teacherId:'u',start:'2026-12-14'})];
+  assert.equal(dates.peakVisitRoomUse(m.visits).get('r').get(0), 1);
+  assert.equal(dates.validate(m, lessons), null);
+  m.visits[0].end = '2026-12-14';
+  assert.equal(dates.peakVisitRoomUse(m.visits).get('r').get(0), 2);
+  assert.match(dates.validate(m, lessons), /2026-12-14 1교시.*강당.*3학급.*체조.*겹칩니다/);
+  m.rooms[0].capacity = 4;
+  assert.equal(dates.validate(m, lessons), null);
+  m.visits[1].classId = 'a';
+  assert.match(dates.validate(m, lessons), /3-1.*겹칩니다/);
+  m.visits[1].classId = 'b';
+  m.visits[1].teacherId = 't';
+  assert.match(dates.validate(m, lessons), /김교사.*겹칩니다/);
+  delete m.rooms[0].bookings[0].classId;
+  assert.match(dates.validate(m, lessons), /강당.*체조.*겹칩니다/);
+  m.rooms[0].kind = 'standard';
+  assert.equal(dates.roomCapacity(m.rooms[0]), 1);
+  assert.equal(dates.roomCapacity({kind:'auditorium'}), 1);
+});
+
+test('학사 요일 변경으로 실제 방문일에 옮겨 온 전담과 반복 방문의 충돌을 표시한다', () => {
+  const academic = require('../dist/academic-engine.js');
+  const m = model();
+  const plan = academic.createYear(2026);
+  m.integration = {year:2026,term:1};
+  m.classes.forEach(cls => {cls.grade = 4;});
+  const weekly = [{teacherId:'t',classId:'a',slot:0}];
+  plan.events = [{id:'swap',scope:'class',target:'a',type:'weekday',weekday:0,start:'2026-03-20',title:'월요일 수업'}];
+  m.visits = [visit({teacherId:'t',classId:'b',start:'2026-03-13',end:'2026-03-27',slot:32})];
+  assert.equal(dates.validate(m, weekly), null);
+  assert.match(dates.validate(m, weekly, plan), /2026-03-20 1교시.*김교사.*기존 전담 수업/);
+  m.visits[0].teacherId = 'u';
+  assert.equal(dates.validate(m, weekly, plan), null);
+});
+
+test('행사와 명시적으로 연결한 방문은 같은 강당 자리 하나만 사용한다', () => {
+  const academic = require('../dist/academic-engine.js');
+  const m = model(), date = '2026-03-09', plan = academic.createYear(2026);
+  m.integration = {year:2026,term:1};
+  m.classes.forEach(cls => {cls.grade = 4;});
+  m.rooms[0] = {id:'r',kind:'auditorium',name:'체육관',capacity:2};
+  m.visits = [visit({start:date,end:date}), visit({id:'v2',teacherId:'u',classId:'b',start:date,end:date})];
+  plan.events = [{id:'performance',scope:'class',target:'a',type:'replace',fromPeriod:1,toPeriod:1,
+    start:date,title:'합주 공연',subjectId:'music',teacherId:'t',roomId:'r',visitId:'v1'}];
+  assert.equal(dates.validate(m, [], plan), null);
+  m.rooms[0].capacity = 1;
+  let involved;
+  assert.match(dates.validate(m, [], plan, ids => {involved = ids;}), /체육관.*겹칩니다/);
+  assert.deepEqual(new Set(involved), new Set(['v1','v2']));
+});

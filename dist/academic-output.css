@@ -14,6 +14,20 @@
 .ae-proof .print-section p { color: var(--jb-muted); font-size: .78rem; margin: 5px 0 9px; }
 .ae-proof .table-scroll { overflow: visible; }
 .ae-proof .data-table { margin: 0; font-size: .81rem; }
+.office-form { font-family: "함초롬돋움", "맑은 고딕", sans-serif; color: #111; background: white; }
+.office-form .office-caption { font-size: 13pt; font-weight: 700; }
+.office-form .office-banner { margin: 10px auto 15px; padding: 7px 10px; width: fit-content; max-width: 100%; background: #305f81; color: white; font-weight: 700; font-size: 10pt; text-align: center; }
+.office-form h3 { margin: 5px 0; font-size: 11pt; }
+.office-form p { margin: 3px 0 7px; }
+.office-form table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.office-form :is(th,td) { border: 1px solid #7f7f7f; padding: 2px 3px; color: #111; font-size: 9pt; line-height: 1.35; text-align: center; overflow-wrap: anywhere; }
+.office-form td:not([class]) { text-align: left; }
+.office-form th { background: #e5e5e5; }
+.office-form td.office-label { background: #f4f4f4; }
+.office-form td.office-total { background: #d9d9d9; font-weight: 700; }
+.office-form .office-sunday { color: #ae2323; }
+.ae-proof .office-form { width: max(100%, 570px); box-sizing: border-box; }
+.ae-proof .office-landscape { width: max(100%, 720px); }
 .ae-additional { border-top: 1px solid var(--jb-line); padding-top: 9px; }
 .ae-additional summary { padding: 4px 0; }
 .ae-additional[open] button, .ae-additional[open] a { margin: 8px 10px 2px 0; }
@@ -24,6 +38,13 @@
 }
 @media print {
   @page { size: A4 landscape; margin: 10mm; }
+  @page schoolPortrait { size: A4 portrait; margin: 20mm; }
+  @page schoolLandscape { size: A4 landscape; margin: 15mm; }
+  .office-portrait { page: schoolPortrait; }
+  .office-landscape { page: schoolLandscape; }
+  .academic #print-content .office-continuation { break-before: auto; margin-top: 3mm; }
+  .academic #print-content .office-form { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .academic #print-content .office-form :is(h3,.office-banner) { break-after: avoid; }
   .academic dialog::backdrop { display: none; }
   .academic #print-content .print-brand { display: block; margin: 0 0 2mm; break-after: avoid; }
   .academic #print-content h1 { color: #111; margin: 0 0 5mm; font-size: 16pt; }
@@ -33,4 +54,7 @@
   .academic #print-content .table-scroll { overflow: visible; max-height: none; }
   .academic #print-content table { table-layout: fixed; width: 100%; min-width: 0; }
   .academic #print-content table :is(td,th) { white-space: normal; overflow-wrap: anywhere; font-size: 8pt; position: static; }
+  .academic #print-content .office-form :is(th,td) { padding: .25mm .8mm; border-color: #7f7f7f; line-height: 1.18; font-size: 9pt; }
+  .academic #print-content .office-form .office-banner { margin: 2mm auto 3mm; padding: 1.5mm 3mm; }
+  .academic #print-content .office-form h3 { margin: 1mm 0; }
 }

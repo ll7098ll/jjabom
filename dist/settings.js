@@ -38,7 +38,7 @@
   const newId = () => globalThis.crypto?.randomUUID?.() ?? ('item-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
   let activeDialog;
 
-  function open(section, model, onSave, focusId) {
+  function open(section, model, onSave, focusId, context = {}) {
     if (!Object.hasOwn(sections, section)) throw new Error('알 수 없는 설정 화면입니다.');
     if (activeDialog?.open) activeDialog.close();
     const draft = JSON.parse(JSON.stringify(model));
@@ -49,6 +49,9 @@
     let selectedId = items.some(item => item.id === focusId) ? focusId : items[0]?.id;
     let openRuleId = focusId ?? null;
     let confirmDelete = false;
+    let allocationTarget = '';
+    let allocationSlot = '';
+    let editingAllocation = null;
     const dialog = document.createElement('dialog');
     dialog.className = 'tts-dialog';
     dialog.setAttribute('aria-labelledby', 'tts-title');
@@ -149,7 +152,7 @@
     function roomBookings(item) {
       const bookings = item.bookings ?? [];
       return `<section class="tts-section"><h3>고정 사용</h3>
-        <p class="tts-help">매주 정해진 시간에 특별실을 사용하는 일정을 추가하세요. 학급을 선택하면 그 반의 전담 수업도 같은 시간에 비워 둡니다.</p>
+        <p class="tts-help">행사처럼 전담 편성 전에 확보할 시간을 예약합니다. 학급을 지정하면 그 반과 장소 한 자리를, 비워 두면 장소 전체를 예약합니다.</p>
         ${bookings.map(booking => {
           const day = Math.floor(booking.slot / 8), period = booking.slot % 8;
           return `<div class="tts-booking" data-booking="${escape(booking.id)}">
@@ -161,6 +164,83 @@
           </div>`;
         }).join('')}
         <button type="button" class="tts-inline-add" data-do="add-booking">${icon('plus')}고정 사용 추가</button></section>`;
+    }
+
+    function roomSettings(room) {
+      const auditorium = TimetableVisits.isAuditorium(room);
+      return `<div class="tts-room-settings">
+        <label class="tts-field"><span>장소 유형</span><select data-room-kind>
+          <option value="standard" ${auditorium ? '' : 'selected'}>일반 특별실</option>
+          <option value="auditorium" ${auditorium ? 'selected' : ''}>강당</option></select></label>
+        <label class="tts-field"><span>한 교시 최대 학급 수</span>
+          <input data-room-capacity type="number" min="1" step="1" required value="${auditorium ? escape(room.capacity ?? 1) : 1}" ${auditorium ? '' : 'disabled'}>
+        </label></div>`;
+    }
+
+    const allocationTime = slot => days[Math.floor(slot / 8)] + '요일 ' + (slot % 8 + 1) + '교시';
+    const allocationKey = row => row.classId ? 'class:' + row.classId : 'grade:' + row.grade;
+    function allocationChoices(room) {
+      const registered = new Set(draft.classes.map(cls => TimetableEngine.gradeOf(cls)));
+      const targets = [
+        ...grades.filter(n => registered.has(n)).map(grade => ({grade, name: grade + '학년 공동 사용'})),
+        ...draft.classes.map(cls => ({classId: cls.id, name: cls.name}))
+      ];
+      const target = targets.find(row => allocationKey(row) === allocationTarget) || targets[0];
+      const lessons = context.lessons || [];
+      const issue = draft.requirements.length && !lessons.length ? '전담시간표를 먼저 생성해 주세요.' : TimetableEngine.validate(draft, lessons);
+      const slots = target && !issue ? TimetableRoomAllocations.availableSlots(draft, lessons, room.id, target, editingAllocation) : [];
+      return {target, targets, issue, slots};
+    }
+
+    function roomAllocations(room) {
+      const {target, targets, issue, slots} = allocationChoices(room);
+      if (editingAllocation && target && allocationTarget !== allocationKey(target)) allocationSlot = '';
+      if (target) allocationTarget = allocationKey(target);
+      if (!slots.includes(Number(allocationSlot))) allocationSlot = '';
+      const rows = room.allocations || [];
+      const conflicts = !issue && rows.length ? TimetableRoomAllocations.resolve(draft, context.lessons || []).conflicts : [];
+      const option = row => `<option value="${escape(allocationKey(row))}" ${allocationKey(row) === allocationTarget ? 'selected' : ''}>${escape(row.name)}</option>`;
+      const help = issue || (!target ? '배정할 학급을 먼저 등록해 주세요.' : '전담·기간·순환 수업과 고정 사용을 반영한 빈 시간만 선택할 수 있습니다. 학년 공동 사용은 한 학급 자리를 사용합니다.');
+      return `<section class="tts-section" data-room-allocations><h3>빈 시간 배정</h3><p class="tts-help">${escape(help)}</p>
+        ${rows.length ? `<ul class="tts-allocation-list">${rows.map(row => {
+          const name = targets.find(t => allocationKey(t) === allocationKey(row))?.name || (row.grade ? row.grade + '학년 공동 사용' : '미등록 학급');
+          const label = name + ' · ' + allocationTime(row.slot);
+          const conflict = conflicts.find(c => c.roomId === room.id && c.id === row.id);
+          return `<li><div><span>${escape(label)}</span>${conflict ? `<p class="tts-allocation-conflict">미배정 · ${escape(conflict.message)}</p>` : ''}</div>
+            <button type="button" class="tts-btn" data-do="edit-allocation" data-id="${escape(row.id)}" aria-label="${escape(label)} 수정" ${target && !issue ? '' : 'disabled'}>수정</button>
+            <button type="button" class="tts-icon-btn" data-do="remove-allocation" data-id="${escape(row.id)}" aria-label="${escape(label)} 삭제">${icon('trash')}</button></li>`;
+        }).join('')}</ul>` : ''}
+        ${target && !issue ? `<div class="tts-allocation-entry">
+          <label class="tts-field"><span>배정 대상</span><select data-allocation-target>
+            <optgroup label="학년 공동 사용">${targets.filter(row => row.grade).map(option).join('')}</optgroup>
+            <optgroup label="개별 학급">${targets.filter(row => row.classId).map(option).join('')}</optgroup></select></label>
+          <label class="tts-field"><span>배정 가능한 시간</span><select data-allocation-slot ${slots.length ? '' : 'disabled'}>
+            <option value="">${slots.length ? '요일·교시 선택' : '배정 가능한 시간 없음'}</option>
+            ${slots.map(slot => `<option value="${slot}" ${String(slot) === allocationSlot ? 'selected' : ''}>${allocationTime(slot)}</option>`).join('')}</select></label>
+          <button class="tts-btn" type="button" data-do="apply-allocation" ${allocationSlot === '' ? 'disabled' : ''}>${editingAllocation ? '수정 반영' : '배정 추가'}</button>
+          ${editingAllocation ? '<button class="tts-btn" type="button" data-do="cancel-allocation">수정 취소</button>' : ''}</div>` : ''}
+        </section>`;
+    }
+
+    function refreshAllocations(room) {
+      body.querySelector('[data-room-allocations]').outerHTML = roomAllocations(room);
+    }
+    function applyAllocation(room) {
+      const {target, slots} = allocationChoices(room);
+      if (!target || allocationSlot === '' || !slots.includes(Number(allocationSlot))) {
+        feedback.textContent = '배정할 수 있는 요일·교시를 선택해 주세요.';
+        return false;
+      }
+      const updated = {id: editingAllocation || newId(), slot: Number(allocationSlot),
+        ...(target.classId ? {classId: target.classId} : {grade: target.grade})};
+      const rows = room.allocations ??= [];
+      const index = rows.findIndex(row => row.id === editingAllocation);
+      if (index >= 0) rows[index] = updated;
+      else rows.push(updated);
+      editingAllocation = null;
+      allocationSlot = '';
+      refreshAllocations(room);
+      return true;
     }
 
     function blockedSlots(item) {
@@ -181,14 +261,14 @@
       if (!item) return `<div class="tts-detail tts-detail-empty"><span class="tts-empty-icon">${icon(sectionIcons[section])}</span><p>등록된 ${meta.singular}${section === 'subjects' ? '이' : section === 'teachers' ? '가' : '이'} 없습니다.</p><button class="tts-btn" data-do="add" type="button">${meta.singular} 추가</button></div>`;
       return `<div class="tts-detail"><div class="tts-detail-head"><h3>${meta.singular} 정보</h3><button type="button" class="tts-delete" data-do="delete">${icon('trash')}삭제</button></div>
         ${confirmDelete ? `<div class="tts-confirm"><p><strong>${escape(item.name)}</strong> ${section === 'rooms'
-          ? `특별실을 삭제할까요? 연결된 수업 ${related(item).length + relatedVisits(item).length}건은 장소 미지정으로 바뀝니다.${item.bookings?.length ? ` 이 특별실의 고정 사용 ${item.bookings.length}건도 삭제됩니다.` : ''}`
-          : `항목과 연결된 수업 배정 ${related(item).length}건${relatedVisits(item).length ? ` 및 기간 수업 ${relatedVisits(item).length}건` : ''}${section === 'subjects' ? ` 및 시간 조건 ${draft.timeRules.filter(rule => rule.subjectId === item.id).length}건` : ''}을 삭제할까요?`}</p>
+          ? `특별실을 삭제할까요? 연결된 수업 ${related(item).length + relatedVisits(item).length}건은 장소 미지정으로 바뀝니다.${item.bookings?.length ? ` 이 특별실의 고정 사용 ${item.bookings.length}건도 삭제됩니다.` : ''}${item.allocations?.length ? ` 빈 시간 배정 ${item.allocations.length}건도 삭제됩니다.` : ''}`
+          : `항목과 연결된 수업 배정 ${related(item).length}건${relatedVisits(item).length ? ` 및 기간 수업 ${relatedVisits(item).length}건` : ''}${section === 'subjects' ? ` 및 시간 조건 ${draft.timeRules.filter(rule => rule.subjectId === item.id).length}건` : ''}${section === 'classes' ? ` 및 특별실 빈 시간 배정 ${draft.rooms.reduce((sum, room) => sum + (room.allocations || []).filter(row => row.classId === item.id).length, 0)}건` : ''}을 삭제할까요?`}</p>
           <button type="button" class="tts-btn" data-do="keep">취소</button><button type="button" class="tts-btn tts-danger" data-do="confirm-delete">삭제하기</button></div>` : ''}
         <label class="tts-field"><span>${meta.singular} 이름</span><input data-name type="text" value="${escape(item.name)}" required></label>
         ${section === 'subjects' ? subjectMapping(item) : ''}
         ${section === 'classes' ? `<label class="tts-field tts-grade-field"><span>학년</span><select data-class-grade><option value="" ${item.grade == null ? 'selected' : ''}>${autoGradeLabel(item)}</option>${gradeOptions(item.grade)}</select></label>` : ''}
         ${section === 'subjects' ? `<fieldset class="tts-colors"><legend>과목 색상</legend>${colors.map(([value, label]) => `<button type="button" data-do="color" data-color="${value}" aria-pressed="${item.color === value}" title="${label}" aria-label="${label}">${item.color === value ? icon('check') : ''}</button>`).join('')}</fieldset>` : ''}
-        ${section === 'rooms' ? roomAssignments(item) + roomBookings(item) : ''}
+        ${section === 'rooms' ? roomSettings(item) + roomAllocations(item) + roomAssignments(item) + roomBookings(item) : ''}
         ${section === 'subjects' || section === 'teachers' ? assignments(item) : ''}
         ${section !== 'subjects' ? blockedSlots(item) : ''}</div>`;
     }
@@ -331,6 +411,8 @@
       if (card) body.scrollTop += card.getBoundingClientRect().top - body.getBoundingClientRect().top - 8;
     }
     function select(id) {
+      editingAllocation = null;
+      allocationSlot = '';
       selectedId = id;
       confirmDelete = false;
       render();
@@ -371,6 +453,13 @@
       }
       if (section === 'rooms') {
         for (const room of items) {
+          if (TimetableVisits.isAuditorium(room) && room.capacity !== undefined &&
+              (!Number.isSafeInteger(room.capacity) || room.capacity < 1)) {
+            select(room.id);
+            feedback.textContent = '강당의 한 교시 최대 학급 수에 1 이상의 정수를 입력해 주세요.';
+            body.querySelector('[data-room-capacity]').focus();
+            return;
+          }
           for (const booking of room.bookings ?? []) {
             booking.label = booking.label.trim();
             if (!booking.label) {
@@ -382,6 +471,7 @@
             }
           }
         }
+        if ((editingAllocation || allocationSlot !== '') && !applyAllocation(selected())) return;
       }
       if (section === 'subjects' || section === 'teachers') {
         const invalid = draft.requirements.find(req => !Number.isInteger(req.hours) || req.hours < 1 || req.hours > 40);
@@ -432,8 +522,13 @@
         input.removeAttribute('aria-invalid');
         syncGradeCounts();
       } else if (input.matches('[data-name]') && item) {
+        const wasAuditorium = section === 'rooms' && TimetableVisits.isAuditorium(item);
         item.name = input.value;
         body.querySelector('.tts-list-item[aria-pressed="true"] .tts-item-name').textContent = item.name || '이름 없음';
+        if (section === 'rooms' && wasAuditorium !== TimetableVisits.isAuditorium(item)) {
+          delete item.capacity;
+          body.querySelector('.tts-room-settings').outerHTML = roomSettings(item);
+        }
         if (section === 'classes') {
           body.querySelector('[data-class-grade] option').textContent = autoGradeLabel(item);
           syncGradeCounts();
@@ -444,6 +539,23 @@
         if (input.value) item.grade = Number(input.value);
         else delete item.grade;
         syncGradeCounts();
+      } else if (input.matches('[data-room-kind]')) {
+        item.kind = input.value;
+        delete item.capacity;
+        const cap = body.querySelector('[data-room-capacity]');
+        cap.disabled = item.kind !== 'auditorium';
+        cap.value = 1;
+      } else if (input.matches('[data-room-capacity]')) {
+        item.kind = 'auditorium';
+        item.capacity = input.valueAsNumber;
+      } else if (input.matches('[data-allocation-target]')) {
+        allocationTarget = input.value;
+        allocationSlot = '';
+        refreshAllocations(item);
+        body.querySelector('[data-allocation-target]').focus();
+      } else if (input.matches('[data-allocation-slot]')) {
+        allocationSlot = input.value;
+        body.querySelector('[data-do="apply-allocation"]').disabled = allocationSlot === '';
       } else if (input.matches('[data-room-candidate]')) {
         body.querySelector('[data-do="assign-room"]').disabled = !input.value;
       } else if (input.matches('[data-room-for]')) {
@@ -497,6 +609,9 @@
         if (openRule) ruleElement(openRuleId).querySelector('.tts-rule-grid').innerHTML = ruleSlots(openRule);
       } else if (input.matches('[data-spread]')) {
         draft.spreadDays = input.checked;
+      }
+      if (section === 'rooms' && input.matches('[data-name], [data-room-kind], [data-room-capacity], [data-booking-field]')) {
+        refreshAllocations(item);
       }
     });
 
@@ -556,6 +671,7 @@
           if (section === 'classes') {
             if (draft.classBlocked) delete draft.classBlocked[item.id];
             for (const room of draft.rooms) {
+              if (room.allocations) room.allocations = room.allocations.filter(row => row.classId !== item.id);
               for (const booking of room.bookings ?? []) {
                 if (booking.classId === item.id) delete booking.classId;
               }
@@ -617,6 +733,38 @@
           Array.from(body.querySelectorAll('[data-room-for]')).find(el => el.dataset.roomFor === req.id)?.focus();
           break;
         }
+        case 'apply-allocation':
+          if (applyAllocation(item)) {
+            feedback.textContent = '';
+            body.querySelector('[data-allocation-slot]')?.focus();
+          }
+          break;
+        case 'edit-allocation': {
+          const row = item.allocations.find(entry => entry.id === button.dataset.id);
+          editingAllocation = row.id;
+          allocationTarget = allocationKey(row);
+          allocationSlot = String(row.slot);
+          refreshAllocations(item);
+          body.querySelector('[data-allocation-target]')?.focus();
+          break;
+        }
+        case 'remove-allocation': {
+          item.allocations = item.allocations.filter(row => row.id !== button.dataset.id);
+          if (!item.allocations.length) delete item.allocations;
+          if (editingAllocation === button.dataset.id) {
+            editingAllocation = null;
+            allocationSlot = '';
+          }
+          refreshAllocations(item);
+          (body.querySelector('[data-allocation-target]') || body.querySelector('[data-room-kind]')).focus();
+          break;
+        }
+        case 'cancel-allocation':
+          editingAllocation = null;
+          allocationSlot = '';
+          refreshAllocations(item);
+          body.querySelector('[data-allocation-target]')?.focus();
+          break;
         case 'add-booking': {
           const bookings = item.bookings ??= [];
           const taken = new Set([...(item.blocked ?? []), ...bookings.map(booking => booking.slot)]);
@@ -640,6 +788,7 @@
           if (!blocked.length && section === 'classes') delete draft.classBlocked[item.id];
           button.setAttribute('aria-pressed', String(idx < 0));
           button.firstElementChild.textContent = idx < 0 ? '×' : '·';
+          if (section === 'rooms') refreshAllocations(item);
           break;
         }
         case 'rule-add': {

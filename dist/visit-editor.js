@@ -151,29 +151,23 @@
         visits.push(visit);
       }
       const result = { ...draft, teachers, visits };
-      const message = api.validate(result, baseLessons);
+      let involved = [];
+      const message = api.validate(result, baseLessons, schoolPlan, ids => { involved = ids; });
       if (message) {
-        // Check the edited visit last to direct a pairwise conflict to the entry being changed.
-        const ordered = visits.filter(v => v.id !== selected?.id).concat(visits.filter(v => v.id === selected?.id));
-        const prefix = [];
-        for (const visit of ordered) {
-          prefix.push(visit);
-          const problem = api.validate({ ...result, visits: prefix }, baseLessons);
-          if (!problem) continue;
-          const form = forms.find(f => f.id === visit.id);
-          issue(form, 'period', [classNames.get(visit.classId),teachers.find(t => t.id === visit.teacherId)?.name,problem].filter(Boolean).join(' · '));
-          const alternatives = [];
-          for (let p = 0; p < draft.periods; p++) {
-            if (p === form.period) continue;
-            const trial = { ...visit, slot: Math.floor(visit.slot / 8) * 8 + p };
-            if (!api.validate({ ...result, visits: visits.map(v => v === visit ? trial : v) }, baseLessons)) alternatives.push(p);
-          }
-          if (alternatives.length) {
-            feedback.insertAdjacentHTML('beforeend', `<div class="ve-alternatives"><span>가능한 교시</span>${alternatives.map(p => `<button type="button" data-visit-action="period" data-period="${p}">${p + 1}교시</button>`).join('')}</div>`);
-          }
-          return;
+        const id = involved.includes(selected?.id) ? selected.id : involved[0];
+        const visit = visits.find(v => v.id === id);
+        if (!visit) { feedback.textContent = message; return; }
+        const form = forms.find(f => f.id === id);
+        issue(form, 'period', [classNames.get(visit.classId), teachers.find(t => t.id === visit.teacherId)?.name, message].filter(Boolean).join(' · '));
+        const alternatives = [];
+        for (let p = 0; p < draft.periods; p++) {
+          if (p === form.period) continue;
+          const trial = { ...visit, slot: Math.floor(visit.slot / 8) * 8 + p };
+          if (!api.validate({ ...result, visits: visits.map(v => v === visit ? trial : v) }, baseLessons, schoolPlan)) alternatives.push(p);
         }
-        feedback.textContent = message;
+        if (alternatives.length) {
+          feedback.insertAdjacentHTML('beforeend', `<div class="ve-alternatives"><span>가능한 교시</span>${alternatives.map(p => `<button type="button" data-visit-action="period" data-period="${p}">${p + 1}교시</button>`).join('')}</div>`);
+        }
         return;
       }
       const focusVisit = visits.find(v => v.id === selected?.id);

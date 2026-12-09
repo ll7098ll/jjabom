@@ -496,9 +496,32 @@
   }
 
   function printData(report, host, escape) {
-    host.innerHTML = report.tables.map(table => '<section class="print-section"><h2>' +
-      escape(table.title) + '</h2><p>' + escape(table.subtitle) + '</p>' +
-      gridHtml(table, escape) + '</section>').join('');
+    const display = value => escape(String(value ?? '')).replaceAll('\n','<br>');
+    function officeTable(table, index) {
+      const office = table.office;
+      const layout = AcademicOfficeLayout.grid(table);
+      const continuation = index > 0 && office.continuePage;
+      const section = 'print-section office-form office-' + (office.orientation === 'landscape' ? 'landscape' : 'portrait');
+      const rowHtml = (row,header) => '<tr>'+row.map(cell => {
+        const tag = header ? 'th' : 'td';
+        const scope = header ? ' scope="'+(cell.colSpan > 1 ? 'colgroup' : 'col')+'"' : '';
+        const cellRole = cell.role || (typeof cell.text === 'number' ? 'center' : '');
+        const role = cellRole ? ' class="office-'+escape(cellRole)+'"' : '';
+        return '<'+tag+scope+role+' colspan="'+cell.colSpan+'" rowspan="'+cell.rowSpan+'">'+display(cell.text)+'</'+tag+'>';
+      }).join('')+'</tr>';
+      const widths = table.widths || table.headers.map(() => 1);
+      const total = widths.reduce((a,b) => a+b,0);
+      const cols = widths.map(w=>'<col style="width:'+100*w/total+'%">').join('');
+      return '<section class="'+section+(continuation ? ' office-continuation' : '')+'">'+
+        (office.caption && !continuation ? '<h2 class="office-caption">'+display(office.caption)+'</h2>' : '')+
+        (office.banner && !continuation ? '<div class="office-banner">'+display(office.banner)+'</div>' : '')+
+        '<h3>'+display(table.title)+'</h3>'+(table.subtitle && !continuation ? '<p>'+display(table.subtitle)+'</p>' : '')+
+        '<div class="table-scroll"><table><colgroup>'+cols+'</colgroup><thead>'+layout.headers.map(row=>rowHtml(row,true)).join('')+
+        '</thead><tbody>'+layout.body.map(row=>rowHtml(row,false)).join('')+'</tbody></table></div></section>';
+    }
+    host.innerHTML = report.tables.map((table,index) => table.office ? officeTable(table,index) :
+      '<section class="print-section"><h2>'+escape(table.title)+'</h2><p>'+escape(table.subtitle)+'</p>'+
+      gridHtml(table, escape)+'</section>').join('');
   }
 
   function downloadBlob(blob,filename) {

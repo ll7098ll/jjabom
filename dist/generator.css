@@ -42,6 +42,7 @@
 .conflict-state .conflict-actions { margin-top: 8px; }
 .conflict-state details { margin-top: 8px; font-size: .85rem; }
 .conflict-state summary { cursor: pointer; color: #66364a; }
+.dated-impact.dated-conflict { color: #8b2440; background: #fff1f3; }
 #print-table { display: none; }
 .hours-preview h2 { font-size: 1.25rem; }
 :is(.tts-dialog, .visit-dialog, .lesson-dialog, .hours-preview) {

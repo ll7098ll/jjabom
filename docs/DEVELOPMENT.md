@@ -75,7 +75,9 @@ Python 명령이 `python3`인 환경에서는 위의 `python`을 바꾼다. 브�
 
 ## 5. 전담 편성의 입력과 충돌 진단
 
-한 정규 배정(`requirements`)은 학급·담당자·과목의 ID, 주당 `hours`, 선택한 `roomId`를 갖는다. 한 교사·학급·특별실은 같은 슬롯에 한 번만 배정할 수 있다. 교사 주당 상한, 교사·학급·특별실의 불가 시간과 특별실 고정 사용도 후보를 줄인다. 학급을 지정한 특별실 고정 사용은 그 반도 점유한다.
+한 정규 배정(`requirements`)은 학급·담당자·과목의 ID, 주당 `hours`, 선택한 `roomId`를 갖는다. 한 교사와 한 학급은 같은 슬롯에 한 번만 배정할 수 있다. 특별실의 기본 정원은 1학급이고, 강당(`kind: 'auditorium'`)은 `capacity`로 동시 사용 학급 수를 지정한다. 교사 주당 상한, 교사·학급·특별실의 불가 시간과 특별실 고정 사용도 후보를 줄인다. 고정 사용에 학급을 지정하면 그 반과 장소 한 자리를 점유한다. 학급 미지정 예약은 장소 전체를 점유한다.
+
+특별실의 빈 시간 배정은 각 실의 `allocations`에 요일·교시와 대상 `classId` 또는 `grade`를 저장한다. 주간 전담표가 정해지면 남은 정원과 대상 학급의 시간을 확인한다. 학년 공동 사용 한 건에는 해당 학년에서 이용 가능한 한 반이 필요하다. 날짜별 표는 그날의 학사일정과 기간·순환 수업을 반영해 다시 판정한다. [특별실 빈 시간 배정](../dist/room-allocations.js)
 
 슬롯은 **요일 인덱스 × 8 + 교시 인덱스**다. 월요일과 1교시의 인덱스가 각각 0이다. 하루 6교시 모델에서도 화요일 1교시는 8, 목요일 2교시는 25다. 정규 주간표의 상한은 8교시이고, 학사일정의 날짜별 표는 주말 등교와 9·10교시까지 표현한다.
 
@@ -97,7 +99,7 @@ console.log(result.ok ? result.lessons : result.message);
 
 - `only`가 겹치면 모두 충족하는 슬롯만 남는다. `minimum`은 한 반의 해당 과목을 여러 교사가 담당해도 합산하고, 시간대가 겹치는 여러 최소 조건에 같은 한 차시를 산입할 수 있다.
 - `consecutive`는 하루 연속 두 교시를 한 묶음으로 편성하므로 주당 시수는 짝수다. `spreadDays`를 켜면 같은 반·과목을 하루 한 묶음까지 배정한다.
-- 기간 수업은 양끝 날짜 포함이다. 예를 들어 `start='2026-04-06'`, `end='2026-04-20'`, `slot=1`은 세 번의 월요일 2교시다. 독립 생성기는 기간 수업이 쓰는 자원의 슬롯을 정규 주간표에서 제외한다. 학교 연동 모드는 실제 수업 날짜에 중복을 판정한다. 순환 계획은 `model.rotations`에, 확정한 각 차시는 `rotationId`를 가진 하루짜리 `model.visits`에 저장한다. [기간 수업](../dist/visits.js) · [순환 수업](../dist/rotation.js)
+- 기간 수업은 양끝 날짜 포함이다. 예를 들어 `start='2026-04-06'`, `end='2026-04-20'`, `slot=1`은 세 번의 월요일 2교시다. 정규 주간표를 생성할 때 기간 수업의 교사와 반을 비우고, 특별실은 해당 교시의 날짜별 최대 동시 사용량만큼 자리를 비운다. 학교에 연결하면 실제 날짜의 학사 요일 변경과 행사도 확인한다. 순환 계획은 `model.rotations`에, 확정한 각 차시는 `rotationId`를 가진 하루짜리 `model.visits`에 저장한다. [기간 수업](../dist/visits.js) · [순환 수업](../dist/rotation.js)
 
 `TimetableEngine.validate(model)`은 유효한 입력에 `null`을 반환한다. `generate`가 성공하면 `result.lessons`의 `requirementId`로 원래 배정을 찾는다. 실패했으면 먼저 `result.message`, 있으면 `result.conflict`의 교사·반·특별실·조건과 가능 슬롯을 본다. 조건 부족은 해당 편집 항목에서 수정한다. 탐색 시간 초과는 약 1.4초의 예산을 최대 세 번의 시도로 나누어 쓴 결과다. 이 경우에는 재생성으로 다른 후보 순서를 시도할 수 있다. 테스트는 특정 배치의 스냅샷 대신 총시수, 자원 중복, 허용 시간 충족을 검사한다. [탐색·진단](../dist/engine.js) · [조건 회귀 테스트](../tests/time-rules.test.cjs)
 
@@ -111,7 +113,13 @@ console.log(result.ok ? result.lessons : result.message);
 
 학사 출력 목록에서는 **학년별 주간 시수**로 한 주의 학년별 운영 차시를, **학교자율시간 편성표**로 3~6학년의 활동과 목표 시수를 확인한다. 삭제된 **학년별 기본시간표**는 개별 출력 대상에서도 제외되었다. 전담 생성기의 **기본 주간표**는 학기별 전담 수업 배치를 출력한다.
 
-표 내용이 이미 미리보기에서 잘못됐다면 집계·필터부터 확인한다. 미리보기는 맞고 파일만 다르면 작성기에 넘긴 `tables`를 확인한다. HWPX의 실제 표와 쪽 나눔은 `Contents/section0.xml`에서, XLSX의 시트 순서·셀·문자열은 `xl/workbook.xml`, `xl/worksheets/`, `xl/sharedStrings.xml`에서 추적한다. 두 포맷 모두 브라우저가 ZIP 패키지를 만들어 내려준다. [HWPX 작성기](../dist/hwpx.js) · [XLSX 작성기](../dist/xlsx.js) · [ZIP 작성기](../dist/zip.js)
+교육청 서식은 `academic-exports.js`의 `office7`, `office8`, `office9`에서 자료·대상별 표 배열을 만든다. 자료 7은 선택 학년도의 세 학년군 기준표와 선택한 학년군의 두 학년별 배당표를 담는다. 본교 시수 합계와 기준 대비 증감은 교과군 단위로 계산하며, 이전 자료에 교과군 합계만 있으면 그 값을 보존한다. [자료 7 표 생성](../dist/academic-office-allocation.js) · [미입력·0차시·이전 합계 검증](../tests/academic-office-allocation.test.cjs)
+
+자료 8은 전교 행사, 학기·월별 수업 일수, 학년별 요일 시수의 세 표다. 자료 9는 여기에 학기별 주간표 두 개와 연간 합계표를 추가한다. 학기 경계에 걸친 달은 날짜의 소속 학기에 따라 나눈다. 월 경계에 걸친 한 주는 주중 날짜가 많은 달에 한 번만 싣고, 주말 수업이 있는 학기는 해당 요일의 날짜와 시수도 집계한다. 주간표를 수정하면 학년별 주당 시수의 합을 같은 학기의 총 운영 시수와 대조한다. [자료 8·9 표 생성](../dist/academic-office-calendar.js) · [학기·월 경계와 주말 수업 검증](../tests/academic-office-calendar.test.cjs)
+
+`AcademicOfficeLayout.grid(table)`는 `office.headerRows`와 `office.merges`를 머리글·본문 셀의 위치와 병합 범위로 바꾼다. 미리보기·인쇄, HWPX, XLSX가 같은 결과를 사용한다. 본문 병합 범위에는 첫 칸에 값을 두고 나머지 칸은 비운다. `office.continuePage`는 이어지는 표의 인쇄·HWPX 쪽 나눔을 제어하며, XLSX는 표마다 시트를 만든다. [공통 표 레이아웃](../dist/academic-office-layout.js) · [HWPX 병합·쪽 설정 검증](../tests/test_hwpx.py) · [XLSX 병합·인쇄 설정 검증](../tests/test_xlsx.py)
+
+표 내용이 이미 미리보기에서 잘못됐다면 집계·필터부터 확인한다. 미리보기는 맞고 파일만 다르면 작성기에 넘긴 `tables`를 확인한다. HWPX의 실제 표와 쪽 나눔은 `Contents/section0.xml`부터 확인한다. 표의 용지 방향이 달라 구역이 나뉘면 다음 `section*.xml`도 확인한다. XLSX의 시트 순서·셀·문자열은 `xl/workbook.xml`, `xl/worksheets/`, `xl/sharedStrings.xml`에서 추적한다. 두 포맷 모두 브라우저가 ZIP 패키지를 만들어 내려준다. [HWPX 작성기](../dist/hwpx.js) · [XLSX 작성기](../dist/xlsx.js) · [ZIP 작성기](../dist/zip.js)
 
 ## 7. 테스트와 배포
 

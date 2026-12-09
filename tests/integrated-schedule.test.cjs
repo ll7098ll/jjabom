@@ -186,3 +186,57 @@ test('blocked teacher cannot return through a grade-template fallback and an abs
   ctx.plan.events.push({...event('강사 공연','replace','class',first.id),fromPeriod:2,toPeriod:2,subjectId:'art',visitId:'missing'});
   assert.equal(I.resolveDay(ctx).lessons[1].visitId,null);
 });
+
+test('날짜별 강당 정원에 정규·순환 수업과 학급 고정 사용을 함께 반영한다', () => {
+  const ctx = setup(), third = {id:'4c', name:'4학년 3반', grade:4};
+  ctx.model.classes.push(third);
+  ctx.model.rooms[0] = {id:'lab', name:'다목적 강당', capacity:2};
+  ctx.result.lessons = [{requirementId:'r1', slot:1}];
+  ctx.model.visits = [guest({classId:second.id, rotationId:'tour'})];
+  const lesson = p => p.resolveDay(first, monday).lessons[1];
+  let p = I.createProjector(ctx);
+  assert.equal(lesson(p).kind, 'weekly');
+  assert.equal(p.resolveDay(second, monday).lessons[1].kind, 'rotation');
+  ctx.model.rooms[0].bookings = [{slot:1, classId:third.id, label:'3반 체육'}];
+  p = I.createProjector(ctx);
+  assert.equal(lesson(p).kind, 'academic');
+  assert.match(p.resolveDay(first, monday).impacts[0].reason, /강당.*3반 체육.*겹칩니다/);
+  assert.equal(p.resolveDay(second, monday).lessons[1].kind, 'rotation');
+  delete ctx.model.rooms[0].bookings[0].classId;
+  assert.equal(I.createProjector(ctx).resolveDay(second, monday).lessons[1].kind, 'academic');
+});
+
+test('강당을 공유해도 담당자는 같은 교시에 한 반만 맡고 행사와 연계된 방문은 한 자리만 쓴다', () => {
+  const ctx = setup();
+  ctx.model.rooms[0] = {id:'lab', name:'체육관', kind:'auditorium', capacity:2};
+  ctx.model.requirements[1].teacherId = 'guest';
+  ctx.result.lessons[1].slot = 1;
+  ctx.plan.events = [{...event('영어 놀이', 'replace', 'class', first.id), fromPeriod:2, toPeriod:2,
+    visitId:'v', roomId:'lab', teacherId:'teacher', subjectId:'english'}];
+  ctx.model.visits = [guest({teacherId:'teacher'})];
+  let p = I.createProjector(ctx);
+  assert.equal(p.resolveDay(first, monday).lessons[1].visitId, 'v');
+  assert.equal(p.resolveDay(second, monday).lessons[1].kind, 'weekly');
+  ctx.model.requirements[1].teacherId = 'teacher';
+  p = I.createProjector(ctx);
+  assert.equal(p.resolveDay(second, monday).lessons[1].kind, 'academic');
+  assert.match(p.resolveDay(second, monday).impacts[0].reason, /4학년 1반.*겹칩니다/);
+});
+
+test('적용 전에 학사 요일 변경과 기존 학급 담당 수업에 생긴 배정 충돌을 날짜별로 찾는다', () => {
+  const ctx = setup();
+  ctx.model.visits = [guest({classId:second.id, start:friday, end:friday, slot:33})];
+  ctx.plan.events = [{...event('요일 변경', 'weekday', 'class', first.id, friday), weekday:0}];
+  let p = I.createProjector(ctx);
+  assert.equal(p.firstSpecialistConflict(monday, '2026-03-12'), null);
+  const clash = p.firstSpecialistConflict(monday, friday);
+  assert.equal(clash.date, friday);
+  assert.equal(clash.period, 2);
+  assert.match(clash.reason, /영어실.*4학년 2반.*겹칩니다/);
+  ctx.model.visits = [guest()];
+  ctx.plan.grades[0].versions[0].week[0][1].teacherId = 'teacher';
+  ctx.result.lessons = [];
+  p = I.createProjector(ctx);
+  assert.equal(p.resolveDay(first, monday).lessons[1].teacherId, 'teacher');
+  assert.match(p.firstSpecialistConflict(monday, friday).reason, /다문화 놀이.*학급 기본 수업.*겹칩니다/);
+});

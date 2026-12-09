@@ -3,6 +3,7 @@
 
   const engine = globalThis.TimetableEngine;
   const visits = globalThis.TimetableVisits;
+  const roomAllocations = globalThis.TimetableRoomAllocations;
   const $ = id => document.getElementById(id);
   const STORE = 'sigan.timetable.v1';
   const workspace = globalThis.SchoolWorkspace;
@@ -58,6 +59,7 @@
 
   let model = profile ? workspace.syncModel(year, null, term) : engine.defaultModel();
   let result;
+  let savedResult;
   let confirmed = null;
   let saveError = '';
   let newerChanges = false;
@@ -78,48 +80,56 @@
   const mobile = matchMedia('(max-width: 920px)');
 
   function restore() {
+    let hasSaved = false;
     try {
-      const saved = profile ? workspace.loadTimetable(year, term) : JSON.parse(localStorage.getItem(STORE));
-      if (saved?.model && (profile || !engine.validate(saved.model))) {
-        model = profile ? workspace.syncModel(year, saved.model, term) : saved.model;
+      const raw = profile ? null : localStorage.getItem(STORE);
+      hasSaved = raw !== null;
+      const saved = profile ? workspace.loadTimetable(year, term) : JSON.parse(raw);
+      hasSaved ||= !!saved;
+      if (saved?.model) {
+        const candidate = profile ? workspace.syncModel(year, saved.model, term) : saved.model;
+        let conflict;
+        const modelIssue = engine.validate(candidate, undefined, details => { conflict = details; });
+        if (!profile && modelIssue && !conflict) {
+          result = engine.generate(model);
+          return hasSaved;
+        }
+        model = candidate;
         confirmed = saved.confirmed || null;
+        savedResult = saved.result;
         showLocations = saved.showLocations !== false;
         if (typeof saved.weekStart === 'string' && saved.weekStart) weekStart = visits.mondayOf(saved.weekStart) || '';
-        if (saved.result?.ok && !engine.validate(model) && validSavedLessons(saved.result.lessons)) result = saved.result;
+        if (modelIssue && conflict) {
+          result = {ok: false, message: modelIssue, conflict: {...conflict, saved:true}};
+        } else if (!modelIssue && saved.result?.ok && Array.isArray(saved.result.lessons)) {
+          const issue = engine.validate(model, saved.result.lessons);
+          if (issue) result = {ok: false, message: issue, conflict: {saved: true}};
+          else if (validSavedLessons(saved.result.lessons)) result = saved.result;
+        }
       }
     } catch { /* A new session also works when local storage is unavailable. */ }
     if (!result) result = engine.generate(model);
     if (profile && query.has('date')) weekStart = visits.mondayOf(query.get('date')) || '';
+    return hasSaved;
   }
 
-  function validSavedLessons(lessons) {
-    if (!Array.isArray(lessons) || (!lessons.length && !model.rooms?.length && !model.visits?.length)) return false;
-    const requirements = index(model.requirements);
-    const teachers = index(model.teachers);
+  function validSavedLessons(lessons, candidate = model) {
+    if (!Array.isArray(lessons) || (!lessons.length && !candidate.rooms?.length && !candidate.visits?.length)) return false;
+    const requirements = index(candidate.requirements);
     const counts = new Map();
-    const teacherSlots = new Set();
-    const classSlots = new Set();
     for (const lesson of lessons) {
       const req = requirements.get(lesson?.requirementId);
       if (!req || req.teacherId !== lesson.teacherId || req.subjectId !== lesson.subjectId || req.classId !== lesson.classId) return false;
-      const { slot, classId, teacherId, subjectId } = lesson;
-      if (!Number.isInteger(slot) || slot < 0 || slot >= 40 || slot % 8 >= model.periods) return false;
-      if (teachers.get(teacherId).blocked?.includes(slot) || model.classBlocked?.[classId]?.includes(slot)) return false;
-      const teacherKey = JSON.stringify([teacherId, slot]);
-      const classKey = JSON.stringify([classId, slot]);
-      if (teacherSlots.has(teacherKey) || classSlots.has(classKey)) return false;
-      teacherSlots.add(teacherKey);
-      classSlots.add(classKey);
       counts.set(req.id, (counts.get(req.id) || 0) + 1);
     }
-    return model.requirements.every(req => req.hours === counts.get(req.id)) &&
-      engine.fitsDistribution(model, lessons) && engine.fitsTimeRules(model, lessons) && engine.fitsRoomRules(model, lessons);
+    return candidate.requirements.every(req => req.hours === counts.get(req.id)) &&
+      engine.fitsDistribution(candidate, lessons) && engine.fitsTimeRules(candidate, lessons) && engine.fitsRoomRules(candidate, lessons);
   }
 
   function persist() {
     try {
       if (profile && newerChanges) throw new Error('다른 창에서 학교 자료를 변경했습니다. 새로고침 후 편집해 주세요.');
-      const payload = { model, result, showLocations, weekStart };
+      const payload = { model, result: result.conflict?.saved ? savedResult : result, showLocations, weekStart };
       if (profile) workspace.saveTimetable(year, { ...payload, confirmed }, term);
       else localStorage.setItem(STORE, JSON.stringify(payload));
       stored = true;
@@ -229,14 +239,26 @@
     if (!profile || !weekStart) return null;
     const plan = workspace.readPlan(year);
     const other = workspace.loadTimetable(year, term === 1 ? 2 : 1)?.confirmed;
+    if (other) {
+      const currentRooms = index(model.rooms || []);
+      other.model.rooms = (other.model.rooms || []).map(room => {
+        const current = currentRooms.get(room.id);
+        return current ? {...room, name:current.name, kind:current.kind, capacity:current.capacity} : room;
+      });
+    }
+    const current = {model, result};
+    const sourceForTerm = value => value === term ? current : other || null;
     const projector = IntegratedSchedule.createProjector({ plan, model, result, classes: model.classes,
-      timetableForTerm: value => value === term ? { model, result } : other || null });
+      timetableForTerm: sourceForTerm });
     const bounds = AcademicEngine.bounds(year);
-    return Array.from({length:7}, (_, offset) => {
+    const sources = [];
+    const days = Array.from({length:7}, (_, offset) => {
       const date = visits.shiftDate(weekStart, offset);
+      sources.push(sourceForTerm(date < plan.secondTerm ? 1 : 2));
       if (date < bounds.start || date > bounds.end) return [];
       return model.classes.map(cls => ({ cls, date, day: projector.resolveDay(cls,date) }));
     });
+    return {days, sources};
   }
 
   function previewHours(applied = false) {
@@ -280,7 +302,8 @@
     const rooms = index(model.rooms || []);
     const requirements = index(model.requirements);
     const selectedSubject = subjects.get(subjectId);
-    const projection = projectWeek();
+    const week = projectWeek();
+    const projection = week?.days;
     const dayCount = projection?.[6].some(item => item.day.open) ? 7 : projection?.[5].some(item => item.day.open) ? 6 : 5;
     const days = [...engine.DAYS, '토','일'].slice(0, dayCount).map((day, i) => weekStart
       ? day + '요일 ' + visits.shiftDate(weekStart, i).slice(5).replace('-', '/')
@@ -290,7 +313,7 @@
       const rows = Array.from({ length: periodCount }, (_, p) => ({
         period: (p + 1) + '교시', cells: days.map(() => [])
       }));
-      return { title, sheetName, days, rows, count: 0, bookingCount: 0, visitCount: 0, impacts: [] };
+      return { title, sheetName, days, rows, count: 0, bookingCount: 0, allocationCount: 0, visitCount: 0, impacts: [], conflicts: [] };
     }
     const all = scope.all ? emptyTable('전체 시간표', '전체 시간표') : null;
     const teacherTables = new Map(scope.teachers.map(id => {
@@ -309,14 +332,37 @@
     function addEntry(table, slot, entry, day = Math.floor(slot / 8), period = slot % 8) {
       table.rows[period].cells[day].push(entry);
       if (entry.kind === 'booking') table.bookingCount++;
+      else if (entry.kind === 'allocation') table.allocationCount++;
       else if (entry.kind !== 'blocked') table.count++;
       if (entry.kind === 'visit') table.visitCount++;
+    }
+    function addAllocations(schedule, date, dayItems) {
+      if (!schedule || (!schedule.result?.ok && schedule.model.requirements.length) ||
+          !schedule.model.rooms?.some(room => room.allocations?.length)) return;
+      const base = schedule.result?.lessons || [];
+      const resolved = date ? roomAllocations.resolveDate(schedule.model, base, date, dayItems) :
+        roomAllocations.resolve(schedule.model, base);
+      const targets = row => [all, classTables.get(row.classId), roomTables.get(row.roomId)].filter(Boolean);
+      for (const row of resolved.assigned) {
+        const target = row.classId ? classes.get(row.classId)?.name || row.classId : row.grade + '학년 공동 사용';
+        const room = rooms.get(row.roomId) || schedule.model.rooms.find(item => item.id === row.roomId);
+        const entry = {kind:'allocation', roomId:row.roomId, subject:'특별실 배정', className:target, teacher:'',
+          location:showLocations ? room.name : '', color:'color-teal'};
+        for (const table of targets(row)) addEntry(table, row.slot, entry);
+      }
+      for (const row of resolved.conflicts) {
+        const message = '특별실 빈 시간 배정 보류 · ' + row.message;
+        for (const table of targets(row)) {
+          table.conflicts.push(message);
+          table.impacts.push(message);
+        }
+      }
     }
     if (canViewSchedule()) {
       if (projection) projection.forEach((items, dayIndex) => {
         for (const {cls, day,date} of items) {
           for (const lesson of day.lessons) {
-            if (!['weekly','visit','rotation'].includes(lesson.kind) && !lesson.teacherId) continue;
+            if (!['weekly','visit','rotation'].includes(lesson.kind) && !lesson.teacherId && !lesson.roomId) continue;
             if (subjectId && lesson.weeklySubjectId !== subjectId && lesson.subjectId !== (selectedSubject?.academicSubjectId || subjectId)) continue;
             const visit = lesson.kind === 'visit' || lesson.kind === 'rotation';
             const item = { kind: 'projected', subject: lesson.title || lesson.subjectName || '수업', teacher: teachers.get(lesson.teacherId)?.name || '',
@@ -331,7 +377,9 @@
             if (subjectId && lesson.weeklySubjectId !== subjectId && lesson.subjectId !== (selectedSubject?.academicSubjectId || subjectId)) continue;
             const message = date + ' ' + cls.name + ' ' + impact.period + '교시 · ' + impact.reason;
             for (const table of [all, classTables.get(cls.id),teacherTables.get(lesson.teacherId),roomTables.get(lesson.roomId)]) {
-              if (table) table.impacts.push(message);
+              if (!table) continue;
+              table.impacts.push(message);
+              if (impact.code === 'overlap' || impact.code === 'resource') table.conflicts.push(message);
             }
           }
         }
@@ -367,46 +415,47 @@
           }
         }
       }
-      for (const room of rooms.values()) {
-        const roomTable = roomTables.get(room.id);
-        if (roomTable) {
-          for (const slot of room.blocked || []) {
-            const day = Math.floor(slot / 8), period = slot % 8;
-            if (period < model.periods && (!projection || projection[day].some(item => item.day.open && item.day.lessons.length > period))) {
-              addEntry(roomTable, slot, { kind: 'blocked', subject: '사용 불가' });
-            }
+      const current = {model, result};
+      for (let d = 0; d < 5; d++) {
+        const items = projection?.[d];
+        const source = week ? week.sources[d] : current;
+        if (!source || (items && !items.length)) continue;
+        function operates(slot, classId) {
+          if (Math.floor(slot / 8) !== d) return false;
+          const p = slot % 8;
+          return items ? items.some(({cls, day}) => (!classId || cls.id === classId) && day.open && day.lessons.length > p) :
+            p < source.model.periods;
+        }
+        for (const room of source.model.rooms || []) {
+          const roomTable = roomTables.get(room.id);
+          if (roomTable) for (const slot of room.blocked || []) {
+            if (operates(slot)) addEntry(roomTable, slot, {kind:'blocked', subject:'사용 불가'});
+          }
+          if (subjectId) continue;
+          for (const booking of room.bookings || []) {
+            if (!operates(booking.slot, booking.classId)) continue;
+            const entry = {kind:'booking', roomId:room.id, subject:'고정 사용 · ' + booking.label,
+              className:classes.get(booking.classId)?.name || '', teacher:'', location:showLocations ? room.name : '', color:'color-teal'};
+            for (const table of [all, classTables.get(booking.classId), roomTable]) if (table) addEntry(table, booking.slot, entry);
           }
         }
-        if (subjectId) continue;
-        for (const booking of room.bookings || []) {
-          const entry = {
-            kind: 'booking', roomId: room.id, subject: '고정 사용 · ' + booking.label,
-            className: classes.get(booking.classId)?.name || '', teacher: '',
-            location: showLocations ? room.name : '', color: 'color-teal'
-          };
-          const targets = [all, classTables.get(booking.classId), roomTable].filter(Boolean);
-          if (!projection) for (const table of targets) addEntry(table, booking.slot, entry);
-          else projection.forEach((items,d) => {
-            const p = booking.slot % 8;
-            const active = items.some(({cls,day}) => (!booking.classId || cls.id === booking.classId) &&
-              day.open && day.weekday === Math.floor(booking.slot / 8) && day.lessons.length > p);
-            if (active) for (const table of targets) addEntry(table, 0, entry, d, p);
-          });
-        }
+        if (!subjectId && weekStart) addAllocations(source, visits.shiftDate(weekStart, d), items);
       }
+      if (!subjectId && !weekStart) addAllocations(current);
     }
     for (const table of tables) {
       if (profile) table.title = year + '학년도 ' + term + '학기 · ' + table.title;
       table.subtitle = [profile ? profile.schoolName : '학교 미연결', weekStart ? weekStart + ' ~ ' + visits.shiftDate(weekStart, dayCount - 1) : '기본 주간표', selectedSubject?.name,
         canViewSchedule() ? `주 ${table.count}차시` : '', result.ok ? '' : '기본 주간표 미편성',
         table.visitCount ? `기간 수업 ${table.visitCount}차시 포함` : '',
-        table.bookingCount ? `고정 사용 ${table.bookingCount}건` : ''].filter(Boolean).join(' · ');
+        table.bookingCount ? `고정 사용 ${table.bookingCount}건` : '',
+        table.allocationCount ? `빈 시간 배정 ${table.allocationCount}건` : ''].filter(Boolean).join(' · ');
     }
     return tables;
   }
 
   function canViewSchedule() {
-    return result.ok || Boolean(weekStart && model.visits?.length);
+    return result.ok || Boolean(weekStart && model.visits?.length && !result.conflict?.saved && !engine.validate(model));
   }
 
   function updateOutputButtons() {
@@ -436,6 +485,7 @@
       if (section === 'rooms' && item.bookings?.length) restrictions.push(item.name + ' 고정 사용 · ' + slotSummary([...new Set(item.bookings.map(b => b.slot))]));
     }
     if (conflict.visits) buttons.push('<button class="empty-action" data-visit-editor>기간 수업 수정</button>');
+    if (conflict.saved && !conflict.visits && !conflict.roomId) buttons.push('<button class="empty-action" data-regenerate>주간 시간표 다시 생성</button>');
     if (!buttons.length) buttons.push('<button class="empty-action" data-settings="teachers">담당 수업 수정</button>');
     buttons.push(`<button class="empty-action" data-settings="conditions"${conflict.ruleId ? ' data-focus-id="'+escape(conflict.ruleId)+'"' : ''}>시간 조건 수정</button>`);
     const slots = conflict.availableSlots;
@@ -455,12 +505,12 @@
     visibleTable = table;
     $('board-title').textContent = title;
     const empty = !weekStart && model.visits?.length ? ' · 기간 수업은 날짜별 시간표에서 확인하세요.' :
-      result.ok && !count && !table.bookingCount ? ' · 배정된 수업이 없습니다.' : '';
+      result.ok && !count && !table.bookingCount && !table.allocationCount && !table.conflicts.length ? ' · 배정된 수업이 없습니다.' : '';
     $('filter-info').innerHTML = `<span>${escape(subtitle + empty)}</span>${subjectFilter ? '<button id="clear-filters" type="button">과목 필터 해제</button>' : ''}`;
     $('print-heading').textContent = subtitle;
     updateOutputButtons();
     if (!canViewSchedule()) {
-      if (!model.requirements.length) {
+      if (!model.requirements.length && !model.visits?.length && !model.rooms?.some(room => room.bookings?.length)) {
         const [section, action] = !model.classes.length ? ['classes', '학급 추가'] :
           !model.subjects.length ? ['subjects', '과목 추가'] : ['teachers', model.teachers.length ? '담당 수업 배정' : '전담 교사 추가'];
         const addVisit = model.classes.length ? ' <button class="empty-action" data-visit-editor>기간 수업 등록</button>' : '';
@@ -478,7 +528,7 @@
           const label = [days[day], row.period, entry.subject, meta, entry.location].filter(Boolean).join(', ');
           if (entry.kind === 'projected') return `<div class="lesson ${entry.color}">${entry.datedVisit ? '<span class="visit-marker">기간 수업</span>' : ''}<span class="lesson-title">${escape(entry.subject)}</span><span class="lesson-meta">${escape(meta)}</span>${entry.location ? '<span class="lesson-location">'+escape(entry.location)+'</span>' : ''}</div>`;
           let action = `data-lesson="${entry.index}"`;
-          if (entry.kind === 'booking') action = `data-settings="rooms" data-focus-id="${escape(entry.roomId)}"`;
+          if (entry.kind === 'booking' || entry.kind === 'allocation') action = `data-settings="rooms" data-focus-id="${escape(entry.roomId)}"`;
           if (entry.kind === 'visit') action = `data-visit-editor data-focus-id="${escape(entry.visitId)}"`;
           return `<button type="button" class="lesson ${entry.color}" ${action} aria-label="${escape(label)}">
             ${entry.kind === 'visit' ? '<span class="visit-marker">기간 수업</span>' : ''}<span class="lesson-title">${escape(entry.title || entry.subject)}</span>${meta ? '<span class="lesson-meta">' + escape(meta) + '</span>' : ''}${entry.location ? '<span class="lesson-location">장소 · ' + escape(entry.location) + '</span>' : ''}</button>`;
@@ -488,8 +538,11 @@
       return `<tr><th scope="row">${row.period}</th>${cells}</tr>`;
     }).join('');
     const notice = result.ok ? '' : conflictHelp();
-    const impacts = table.impacts.length ? `<details class="dated-impact"><summary>학사일정으로 달라진 수업 ${table.impacts.length}건</summary><ul>${table.impacts.map(m=>'<li>'+escape(m)+'</li>').join('')}</ul></details>` : '';
-    $('table-wrap').innerHTML = notice + impacts + `<table class="timetable" aria-labelledby="board-title"><thead><tr><th scope="col">교시</th>${days.map(d => `<th scope="col">${d}</th>`).join('')}</tr></thead><tbody>${tableRows}</tbody></table>`;
+    const conflicts = new Set(table.conflicts);
+    const changes = table.impacts.filter(message => !conflicts.has(message));
+    const clashes = conflicts.size ? `<details class="dated-impact dated-conflict" open><summary>배정 충돌 ${conflicts.size}건</summary><ul>${[...conflicts].map(m=>'<li>'+escape(m)+'</li>').join('')}</ul></details>` : '';
+    const impacts = changes.length ? `<details class="dated-impact"><summary>학사일정으로 달라진 수업 ${changes.length}건</summary><ul>${changes.map(m=>'<li>'+escape(m)+'</li>').join('')}</ul></details>` : '';
+    $('table-wrap').innerHTML = notice + clashes + impacts + `<table class="timetable" aria-labelledby="board-title"><thead><tr><th scope="col">교시</th>${days.map(d => `<th scope="col">${d}</th>`).join('')}</tr></thead><tbody>${tableRows}</tbody></table>`;
   }
 
   function render() {
@@ -500,7 +553,7 @@
       for (const req of example.requirements) delete req.roomId;
     }
     $('example-footer').hidden = !!profile || JSON.stringify(model) !== JSON.stringify(example);
-    const actualLessons = Boolean(model.requirements.length || model.visits?.length || model.rooms?.some(room => room.bookings?.length));
+    const actualLessons = Boolean(model.requirements.length || model.visits?.length || model.rooms?.some(room => room.bookings?.length || room.allocations?.length));
     $('draft-status').textContent = !actualLessons ? '담당 수업을 등록하세요.' : result.ok ? '초안 생성됨 · 주간표에서 검토하세요.' : '초안 미완성 · 배정 조건을 확인하세요.';
     $('standalone-label').hidden = !!profile;
     $('standalone-label').textContent = $('example-footer').hidden ? '학교 미연결 · 독립 편성' : '학교 미연결 · 예시 시간표';
@@ -621,41 +674,80 @@
     closeMenu();
     const dialog = globalThis.TimetableSettings.open(section, source, draft => {
       if (JSON.stringify(draft) === JSON.stringify(source)) return;
-      return saveModel(draft);
-    }, focusId);
+      let previousClash;
+      if (result.ok && source === model && ['rooms','teachers','subjects'].includes(section)) {
+        const requirements = index(draft.requirements);
+        const retained = result.lessons.filter(lesson => requirements.has(lesson.requirementId));
+        previousClash = engine.validate(draft, retained);
+        if (previousClash && section === 'rooms') {
+          const before = index(source.rooms || []);
+          const fixedUseChanged = (draft.rooms || []).some(room => {
+            const old = before.get(room.id);
+            return visits.roomCapacity(room) < visits.roomCapacity(old) ||
+              JSON.stringify(room.bookings || []) !== JSON.stringify(old?.bookings || []);
+          });
+          if (fixedUseChanged) return previousClash;
+        }
+      }
+      return saveModel(draft, previousClash);
+    }, focusId, {lessons:result.ok ? result.lessons : null});
     returnEditorFocus(dialog, opener);
   }
 
-  function saveModel(draft) {
-    if (profile) {
-      const previous = {model, result};
-      model = draft;
-      if (!result.ok || !validSavedLessons(result.lessons)) result = engine.generate(model);
-      if (!persist()) {
-        model = previous.model;
-        result = previous.result;
-        note(saveError);
-        return saveError;
+  function saveModel(draft, previousClash) {
+    let next = result.ok && validSavedLessons(result.lessons, draft) ? result : null;
+    const originalRooms = index(model.rooms || []);
+    const edited = new Set();
+    const allocationKey = (roomId, id) => JSON.stringify([roomId, id]);
+    const priorUses = (draft.rooms || []).map(room => {
+      if (!room.allocations?.length) return room;
+      const previous = index(originalRooms.get(room.id)?.allocations || []);
+      const prior = [];
+      for (const row of room.allocations) {
+        const old = previous.get(row.id);
+        if (old) prior.push(old);
+        if (!old || old.slot !== row.slot || old.classId !== row.classId || old.grade !== row.grade) {
+          edited.add(allocationKey(room.id, row.id));
+        }
       }
-      render();
-      note('편성안을 저장했습니다. 검토 후 학사일정에 적용하세요.');
+      return {...room, allocations:prior};
+    });
+    if (edited.size) {
+      next ??= engine.generate(draft);
+      if (!next.ok) return '전담 시간표를 먼저 편성해 주세요. ' + next.message;
+      const conflicts = roomAllocations.resolve(draft, next.lessons).conflicts;
+      if (conflicts.length) {
+        const key = row => allocationKey(row.roomId, row.id);
+        const prior = new Set(roomAllocations.resolve({...draft, rooms:priorUses}, next.lessons).conflicts.map(key));
+        const added = conflicts.find(row => edited.has(key(row)) || !prior.has(key(row)));
+        if (added) return added.message;
+      }
+    }
+    if (!profile && !next) {
+      model = draft;
+      generate(true, previousClash);
       return;
     }
+    const previous = {model, result};
     model = draft;
-    if (result.ok && validSavedLessons(result.lessons)) {
-      persist();
-      render();
-      note(stored ? '설정을 저장했습니다.' : '이 기기에 설정을 저장할 수 없습니다.');
-    } else {
-      generate(true);
+    result = next || engine.generate(model);
+    if (!persist()) {
+      model = previous.model;
+      result = previous.result;
+      note(saveError);
+      return saveError;
     }
+    render();
+    note(!result.ok ? result.message : previousClash ? previousClash + ' 겹치지 않는 교시로 다시 배정했습니다.' :
+      profile ? '편성안을 저장했습니다. 검토 후 학사일정에 적용하세요.' : '설정을 저장했습니다.');
   }
 
   function editVisits(focusId, editor = globalThis.VisitEditor) {
     if (busy) return;
     const opener = document.activeElement;
     closeMenu();
-    const dialog = editor.open(model, result.ok && (!profile || editor === globalThis.RotationEditor) ? result.lessons : [], (draft, date) => {
+    const lessons = result.ok ? result.lessons : result.conflict?.saved && savedResult?.ok ? savedResult.lessons : [];
+    const dialog = editor.open(model, lessons, (draft, date) => {
       if (date) {
         weekStart = visits.mondayOf(date);
         view = 'all';
@@ -668,7 +760,7 @@
     returnEditorFocus(dialog, opener);
   }
 
-  async function generate(changed = false) {
+  async function generate(changed = false, previousClash) {
     const id = ++generation;
     busy = true;
     updateOutputButtons();
@@ -681,7 +773,8 @@
       // A retry on an unchanged model may time out even when the previous schedule is valid.
       if (next.ok || changed || !result.ok) result = next;
       persist();
-      const message = next.ok ? (changed ? '설정을 반영해 시간표를 생성했습니다.' : '새 주간 시간표를 생성했습니다.') : next.message;
+      const message = !next.ok ? next.message : previousClash ? previousClash + ' 겹치지 않는 교시로 다시 배정했습니다.' :
+        changed ? '설정을 반영해 시간표를 생성했습니다.' : '새 주간 시간표를 생성했습니다.';
       note(stored ? message : message + ' 브라우저 저장 공간을 확인해 주세요.');
     } finally {
       busy = false;
@@ -707,15 +800,26 @@
   }
 
   hydrateIcons(document);
-  restore();
+  const hasSaved = restore();
   render();
-  if (!profile) persist();
+  if (!profile && !hasSaved) persist();
   $('timetable-term').addEventListener('change', e => {
     if (!profile) return;
     location.href = 'generator.html?year=' + year + '&term=' + e.target.value;
   });
   $('apply-timetable').addEventListener('click', () => {
     if (!profile || !result.ok || busy) return;
+    const plan = workspace.readPlan(year), bounds = termBounds();
+    const projector = IntegratedSchedule.createProjector({plan, model, result});
+    const clash = projector.firstSpecialistConflict(bounds.start, bounds.end);
+    if (clash) {
+      view = 'all';
+      subjectFilter = '';
+      weekStart = visits.mondayOf(clash.date);
+      render();
+      note(clash.date + ' ' + clash.className + ' ' + clash.period + '교시 배정 충돌로 적용할 수 없습니다. ' + clash.reason);
+      return;
+    }
     const previous = confirmed;
     confirmed = structuredClone({ model, result });
     if (!persist()) confirmed = previous;
@@ -745,6 +849,7 @@
     const button = event.target.closest('button');
     if (!button) return;
     if (button.dataset.view) selectView(button.dataset.view);
+    if (button.hasAttribute('data-regenerate') && !busy) generate();
     if (button.dataset.settings) settings(button.dataset.settings, button.dataset.focusId);
     if (button.hasAttribute('data-visit-editor')) editVisits(button.dataset.focusId);
     if (button.hasAttribute('data-rotation-editor')) editVisits(undefined, globalThis.RotationEditor);

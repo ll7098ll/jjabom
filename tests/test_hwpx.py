@@ -9,6 +9,7 @@ from pathlib import Path
 
 PROJECT = Path(__file__).resolve().parents[1]
 HP = {"hp": "http://www.hancom.co.kr/hwpml/2011/paragraph"}
+STYLES = {"hh": "http://www.hancom.co.kr/hwpml/2011/head", "hc": "http://www.hancom.co.kr/hwpml/2011/core"}
 
 
 def export_hwpx(view):
@@ -28,6 +29,38 @@ def export_hwpx(view):
 
 
 class HwpxTimetableTest(unittest.TestCase):
+    def test_office_tables_keep_merged_headers_months_and_page_settings(self):
+        office = {"caption": "[자료 9] 연간 교육과정 운영 계획", "banner": "2026학년도 수업 일수",
+                  "headerRows": [[{"text": "월", "rowSpan": 2}, {"text": "요일", "colSpan": 2}], ["월", "화"]],
+                  "merges": [{"row": 0, "col": 0, "rowSpan": 2}], "totalRows": [2]}
+        first = {"title": "1학기", "headers": ["월", "월요일", "화요일"], "widths": [10, 16, 16],
+                 "rows": [["3월", 2, 3], ["", 9, 10], ["계", 2, 2]], "office": office}
+        next_table = {**first, "title": "2학기", "office": {**office, "continuePage": True}}
+        wide = {**first, "office": {**office, "orientation": "landscape"}}
+        with export_hwpx({"title": "연간 교육과정 운영 계획", "tables": [first, next_table, wide]}) as archive:
+            header = ET.fromstring(archive.read("Contents/header.xml"))
+            self.assertEqual(header.get("secCnt"), "2")
+            section = ET.fromstring(archive.read("Contents/section0.xml"))
+            self.assertEqual(section.find(".//hp:pagePr", HP).get("landscape"), "WIDELY")
+            self.assertEqual(list(section.itertext()).count(office["banner"]), 1)
+            self.assertFalse(any(p.get("pageBreak") == "1" for p in section.findall("hp:p", HP)))
+            grid, _ = section.findall(".//hp:tbl", HP)
+            rows = grid.findall("hp:tr", HP)
+            self.assertEqual([len(row.findall("hp:tc", HP)) for row in rows], [2, 2, 3, 2, 3])
+            for row in rows[:2]:
+                self.assertTrue(all(cell.get("header") == "1" for cell in row.findall("hp:tc", HP)))
+            self.assertEqual(rows[0].find("hp:tc/hp:cellSpan", HP).get("rowSpan"), "2")
+            self.assertEqual(rows[0].findall("hp:tc/hp:cellSpan", HP)[1].get("colSpan"), "2")
+            self.assertEqual(rows[2].find("hp:tc/hp:cellSpan", HP).get("rowSpan"), "2")
+            self.assertEqual(rows[3].find("hp:tc/hp:cellAddr", HP).get("colAddr"), "1")
+            fill_id = rows[-1].find("hp:tc", HP).get("borderFillIDRef")
+            self.assertTrue(all(cell.get("borderFillIDRef") == fill_id for cell in rows[-1].findall("hp:tc", HP)))
+            fill = header.find(f".//hh:borderFill[@id='{fill_id}']//hc:winBrush", STYLES)
+            self.assertEqual(fill.get("faceColor"), "#D9D9D9")
+            section = ET.fromstring(archive.read("Contents/section1.xml"))
+            self.assertEqual(section.find(".//hp:pagePr", HP).get("landscape"), "NARROWLY")
+            self.assertIn("section1", archive.read("Contents/content.hpf").decode())
+
     def test_calendar_day_cells_get_writing_space_without_stretching_headers(self):
         headers = ["월", "화", "수", "목", "금", "토", "일"]
         month = {"title": "8월 학사일정", "headers": headers, "rowHeight": 6500,
@@ -134,6 +167,13 @@ class HwpxTimetableTest(unittest.TestCase):
                     ET.fromstring(archive.read(name))
             section = ET.fromstring(archive.read("Contents/section0.xml"))
             self.assertIn(view["title"], "".join(section.itertext()))
+            styles = ET.fromstring(archive.read("Contents/header.xml"))
+            title_run = next(run for run in section.findall("hp:p/hp:run", HP)
+                             if run.findtext("hp:t", namespaces=HP) == view["title"])
+            title_style_id = title_run.get("charPrIDRef")
+            title_style = styles.find(f".//hh:charPr[@id='{title_style_id}']", STYLES)
+            self.assertEqual(title_style.get("textColor"), "#000000")
+            self.assertEqual({font.get("face") for font in styles.findall(".//hh:font", STYLES)}, {"함초롬돋움"})
             table = section.find(".//hp:tbl", HP)
             self.assertIsNotNone(table)
             page = section.find(".//hp:secPr/hp:pagePr", HP)
@@ -141,6 +181,10 @@ class HwpxTimetableTest(unittest.TestCase):
             page_width = int(page.get("height" if page.get("landscape") == "NARROWLY" else "width"))
             content_width = page_width - int(margin.get("left")) - int(margin.get("right"))
             header = table.find("hp:tr", HP)
+            fill_id = header.find("hp:tc", HP).get("borderFillIDRef")
+            fill = styles.find(f".//hh:borderFill[@id='{fill_id}']", STYLES)
+            self.assertEqual(fill.find(".//hc:winBrush", STYLES).get("faceColor"), "#E5E5E5")
+            self.assertEqual(fill.find("hh:topBorder", STYLES).get("color"), "#7F7F7F")
             column_widths = [int(size.get("width")) for size in header.findall("hp:tc/hp:cellSz", HP)]
             self.assertLessEqual(sum(column_widths), content_width)
             cells = {}

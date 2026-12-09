@@ -41,7 +41,25 @@
       });
     });
     const events=ctx=>[R.gradeDocumentTable(ctx,'events'),R.eventPeriodTable(ctx)].filter(Boolean);
+    const officeDoc = (number, name, targets) => {
+      const caption = '[자료 '+number+'] '+name;
+      return {id:'office'+number, label:caption, targets:targets.map(target => ({...target,
+        build:() => target.build().map(table => {
+          const subtitle = number === 7 && view.schoolName ? view.schoolName+' · '+table.subtitle : table.subtitle;
+          return {...table, subtitle, office:{orientation:'portrait', ...table.office, caption}};
+        })
+      }))};
+    };
+    const officeBands = [1,3,5].map(lower => {
+      const label = lower+'~'+(lower+1)+'학년군';
+      return file(lower,label,'[자료 7] '+label+' 시간 배당',() => [
+        AcademicOfficeAllocation.standards(view.year), ...bandStates(lower).map(state => AcademicOfficeAllocation.cohort(state,view.year))]);
+    });
     return [
+      officeDoc(7,'학년별 시간 배당',officeBands),
+      officeDoc(8,'주요 학사일정 및 수업 일수, 수업 시간 배당 계획',
+        school('[자료 8] 주요 학사일정 및 수업 일수, 수업 시간 배당 계획',()=>AcademicOfficeCalendar.overview(view))),
+      officeDoc(9,'연간 교육과정 운영 계획',school('[자료 9] 연간 교육과정 운영 계획',()=>AcademicOfficeCalendar.annual(view))),
       item('classes','학급별 통합 시수','hours',[
         file('school','전교 학급 비교','학급별 통합 시수',()=>{
           if (!view.plan.schoolClasses?.length) throw new Error('학교 기본정보에서 학급을 먼저 등록하세요.');
@@ -71,14 +89,18 @@
     ];
   }
 
+  function officeStyle(table) {
+    return table.office ? table : {...table, office:{orientation:table.headers.length > 7 ? 'landscape' : 'portrait'}};
+  }
+
   function report(target,term) {
-    const tables=target.build(term);
+    const tables=target.build(term).map(officeStyle);
     if(!tables.length) throw new Error('출력할 표가 없습니다.');
     const period=term == null ? '' : ' · '+['연간','1학기','2학기'][term];
     return {title:cleanName(target.title+period),tables};
   }
   function downloadTables(title,tables) {
-    AcademicReport.downloadData({title:cleanName(title),tables},'hwpx');
+    AcademicReport.downloadData({title:cleanName(title),tables:tables.map(officeStyle)},'hwpx');
   }
 
   async function bundle(items,year) {
@@ -110,7 +132,7 @@
   function defaultTarget(doc, {grade,classId}) {
     let value = grade;
     if (doc.id === 'classes') value = classId;
-    if (doc.id === 'allocation' && grade) value = grade % 2 ? grade : grade-1;
+    if ((doc.id === 'allocation' || doc.id === 'office7') && grade) value = grade % 2 ? grade : grade-1;
     return doc.targets.find(target=>target.value === String(value)) || doc.targets[0];
   }
 

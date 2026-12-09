@@ -33,11 +33,16 @@ function model() {
   };
 }
 
-test('학교 통합 편성은 학년 운영 교시와 고정 교과를 지키며 하루짜리 수업은 해당 날짜에만 적용한다', () => {
+test('학교 통합 편성은 학년 운영 교시와 고정 교과를 지키며 하루짜리 기간 수업과 겹치는 전담 배정을 막는다', () => {
   const m = model();
   m.requirements = [req('a1','a','t1','english')];
   m.integration = {year:2026,term:1,grades:{3:{hours:[2,0,0,0,0], week:[[{subjectId:'music'},{subjectId:'english'}],[],[],[],[]]}}};
   m.visits = [{id:'guest',teacherId:'t2',classId:'a',role:'예술강사',title:'연극',start:'2026-04-06',end:'2026-04-06',slot:1}];
+  const clash = generate(m);
+  assert.equal(clash.ok, false);
+  assert.match(clash.message, /2026-04-06.*2교시.*3학년 1반.*겹칩니다/);
+  assert.equal(fitsRoomRules(m, [{requirementId:'a1',slot:1}]), false);
+  m.visits[0].slot = 0;
   const result = generate(m);
   assert.equal(result.ok, true, result.message);
   assert.equal(result.lessons[0].slot, 1);

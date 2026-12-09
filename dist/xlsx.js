@@ -117,33 +117,59 @@
     return chunks;
   }
 
+  const officeStyle = {caption:6, banner:7, title:8, subtitle:9, header:10, text:11, center:12,
+    total:13, sunday:14, sundayHeader:15, label:16};
+
+  function officeCellStyle(cell, header) {
+    if (header) return cell.role === 'sunday' ? officeStyle.sundayHeader : officeStyle.header;
+    switch (cell.role) {
+      case 'total': return officeStyle.total;
+      case 'sunday': return officeStyle.sunday;
+      case 'label': return officeStyle.label;
+      case 'center': return officeStyle.center;
+      default: return typeof cell.text === 'number' ? officeStyle.center : officeStyle.text;
+    }
+  }
+
   function stylesXml() {
     const font = (size, color, bold) => '<font>' + (bold ? '<b/>' : '') + '<sz val="' + size +
-      '"/><color rgb="FF' + color + '"/><name val="맑은 고딕"/><family val="2"/><charset val="129"/></font>';
+      '"/><color rgb="FF' + color + '"/><name val="함초롬돋움"/><family val="2"/><charset val="129"/></font>';
     const fill = color => '<fill><patternFill patternType="solid"><fgColor rgb="FF' + color +
       '"/><bgColor indexed="64"/></patternFill></fill>';
-    const edge = side => '<' + side + ' style="thin"><color rgb="FFDEDDE3"/></' + side + '>';
+    const grayBorder = '<border>' + ['left','right','top','bottom'].map(side =>
+      '<' + side + ' style="hair"><color rgb="FF7F7F7F"/></' + side + '>').join('') + '<diagonal/></border>';
     const format = (fontId, fillId, borderId, horizontal) => '<xf numFmtId="0" fontId="' + fontId +
       '" fillId="' + fillId + '" borderId="' + borderId + '" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1">' +
       '<alignment horizontal="' + horizontal + '" vertical="center" wrapText="1"/></xf>';
-    return XML + '<styleSheet xmlns="' + MAIN + '"><fonts count="5">' +
-      font(10, '23232A', false) + font(16, '832044', true) + font(10, '565761', false) +
-      font(10, 'FFFFFF', true) + font(10, '58243B', true) + '</fonts>' +
-      '<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
-      fill('A32A53') + fill('FAEBF0') + '</fills><borders count="2">' +
-      '<border><left/><right/><top/><bottom/><diagonal/></border><border>' +
-      ['left', 'right', 'top', 'bottom'].map(edge).join('') + '<diagonal/></border></borders>' +
+    return XML + '<styleSheet xmlns="' + MAIN + '"><fonts count="9">' +
+      font(10, '000000', false) + font(16, '000000', true) + font(10, '505050', false) +
+      font(10, '000000', true) + font(12, '000000', true) + font(11, 'FFFFFF', true) +
+      font(9, '000000', false) + font(9, '000000', true) + font(9, 'C00000', false) + '</fonts>' +
+      '<fills count="6"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>' +
+      fill('E5E5E5') + fill('F4F4F4') + fill('305F81') + fill('D9D9D9') + '</fills><borders count="2">' +
+      '<border><left/><right/><top/><bottom/><diagonal/></border>' + grayBorder + '</borders>' +
       '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>' +
-      '<cellXfs count="6"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
+      '<cellXfs count="17"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>' +
       format(1, 0, 0, 'left') + format(2, 0, 0, 'left') + format(3, 2, 1, 'center') +
-      format(4, 3, 1, 'center') + format(0, 0, 1, 'left') + '</cellXfs>' +
+      format(3, 3, 1, 'center') + format(0, 0, 1, 'left') +
+      format(4,0,0,'left') + format(5,4,0,'center') + format(3,0,0,'left') + format(6,0,0,'left') +
+      format(7,2,1,'center') + format(6,0,1,'left') + format(6,0,1,'center') + format(7,5,1,'center') +
+      format(8,0,1,'center') + format(8,2,1,'center') + format(6,3,1,'center') + '</cellXfs>' +
       '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>';
   }
 
   function worksheet(table, strings) {
     const rows = [], merges = [];
     const grid = Array.isArray(table.headers);
-    const widths = grid ? table.headers.map((_, i) => table.widths?.[i] || 20) : [10, 29, 29, 29, 29, 29];
+    const office = table.office;
+    const orientation = office ? (office.orientation === 'landscape' ? 'landscape' : 'portrait') : 'landscape';
+    let widths = grid ? table.headers.map((_, i) => table.widths?.[i] || 20) : [10, 29, 29, 29, 29, 29];
+    if (office) {
+      // The reference forms use 20 mm side margins on A4. Size the editable grid to the printable width.
+      const printableWidth = orientation === 'portrait' ? 88 : 134;
+      const total = widths.reduce((sum, width) => sum + width, 0);
+      widths = widths.map(width => Math.round(printableWidth * width / total * 100) / 100);
+    }
     const lastCol = columnName(widths.length - 1);
     function addRow(values, styles, height) {
       const n = rows.length + 1;
@@ -155,18 +181,77 @@
       }).join('');
       rows.push('<row r="' + n + '" ht="' + height + '" customHeight="1">' + cells + '</row>');
     }
+    function merge(row, col, lastRow, lastColumn) {
+      if (row === lastRow && col === lastColumn) return;
+      merges.push('<mergeCell ref="' + columnName(col) + row + ':' + columnName(lastColumn) + lastRow + '"/>');
+    }
     function addHeading(value, style, width, lineHeight) {
       for (const part of splitText(value, width, 12)) {
         addRow([part.text], [style], part.lines * lineHeight + 10);
         const n = rows.length;
-        merges.push('<mergeCell ref="A' + n + ':' + lastCol + n + '"/>');
+        merge(n, 0, n, widths.length - 1);
       }
     }
-    addHeading(table.title, 1, 86, 24);
-    addHeading(table.subtitle, 2, 120, 16);
-    addRow(grid ? table.headers : ['교시', ...table.days.map(String)], widths.map(() => 3), 26);
+    let firstHeaderRow;
+    let officeGrid;
+    if (office) {
+      officeGrid = (globalThis.AcademicOfficeLayout || require('./academic-office-layout.js')).grid(table);
+      const width = widths.reduce((sum, w) => sum + w, 0);
+      if (office.caption) addHeading(office.caption, officeStyle.caption, width / 1.35, 16);
+      if (office.banner) addHeading(office.banner, officeStyle.banner, width / 1.2, 15);
+      addHeading(table.title, officeStyle.title, width, 14);
+      if (table.subtitle) addHeading(table.subtitle, officeStyle.subtitle, width, 12);
+      firstHeaderRow = rows.length + 1;
+      addOfficeRows(officeGrid.headers, true);
+    } else {
+      addHeading(table.title, 1, 86, 24);
+      addHeading(table.subtitle, 2, 120, 16);
+      firstHeaderRow = rows.length + 1;
+      addRow(grid ? table.headers : ['교시', ...table.days.map(String)], widths.map(() => 3), 26);
+    }
     const headerRow = rows.length;
-    for (const period of table.rows) {
+    function addOfficeRows(source, header) {
+      // Track worksheet rows separately from form rows. A long note may need continuation rows
+      // inside another cell's vertical merge.
+      const starts = [], spans = [];
+      for (const [rowIndex, cells] of source.entries()) {
+        starts.push(rows.length + 1);
+        const pieces = cells.map(cell => {
+          const {text, col, colSpan, rowSpan} = cell;
+          const width = widths.slice(col, col + colSpan).reduce((sum, w) => sum + w, 0);
+          const style = officeCellStyle(cell, header);
+          const parts = typeof text === 'number' ? [{text, lines:1}] : splitText(text, Math.max(2, width - 0.8), 25);
+          return {col, colSpan, rowSpan, style, parts};
+        });
+        const count = Math.max(1, ...pieces.map(cell => cell.parts.length));
+        for (let index = 0; index < count; index++) {
+          const values = widths.map(() => '');
+          const styles = widths.map(() => header ? officeStyle.header : officeStyle.center);
+          let lines = 1;
+          for (const cell of pieces) {
+            const part = cell.parts[index];
+            if (!part) continue;
+            values[cell.col] = part.text;
+            styles[cell.col] = cell.style;
+            lines = Math.max(lines, Math.ceil(part.lines / cell.rowSpan));
+            // Horizontal spans stay on the same printed line. Vertical spans use the final
+            // physical end row, after any long notes in this logical block have been split.
+            if (index === cell.parts.length - 1 && cell.rowSpan > 1) {
+              spans.push({row:rows.length + 1, end:rowIndex + cell.rowSpan, cell});
+            } else {
+              merge(rows.length + 1, cell.col, rows.length + 1, cell.col + cell.colSpan - 1);
+            }
+          }
+          addRow(values, styles, Math.max(header ? 16 : 14, lines * 12 + 2));
+        }
+      }
+      starts.push(rows.length + 1);
+      for (const {row, end, cell} of spans) {
+        merge(row, cell.col, starts[end] - 1, cell.col + cell.colSpan - 1);
+      }
+    }
+    if (office) addOfficeRows(officeGrid.body, false);
+    else for (const period of table.rows) {
       if (grid) {
         const fragments = period.map((value, i) => typeof value === 'number'
           ? [{ text: value, lines: 1 }] : splitText(value, Math.max(4, widths[i] - 2), 14));
@@ -193,10 +278,12 @@
       '<pane ySplit="' + headerRow + '" topLeftCell="' + active + '" activePane="bottomLeft" state="frozen"/>' +
       '<selection pane="bottomLeft" activeCell="' + active + '" sqref="' + active + '"/></sheetView></sheetViews>' +
       '<sheetFormatPr defaultRowHeight="18"/><cols>' + widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols><sheetData>' + rows.join('') +
-      '</sheetData><mergeCells count="' + merges.length + '">' + merges.join('') + '</mergeCells>' +
-      '<printOptions horizontalCentered="1"/><pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.15" footer="0.15"/>' +
-      '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>';
-    return { content, headerRow };
+      '</sheetData>' + (merges.length ? '<mergeCells count="' + merges.length + '">' + merges.join('') + '</mergeCells>' : '') +
+      '<printOptions horizontalCentered="1"/>' + (office
+        ? '<pageMargins left="0.7874" right="0.7874" top="0.7874" bottom="0.7874" header="0.3937" footer="0.3937"/>'
+        : '<pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.15" footer="0.15"/>') +
+      '<pageSetup paperSize="9" orientation="' + orientation + '" fitToWidth="1" fitToHeight="0"/></worksheet>';
+    return { content, firstHeaderRow, headerRow };
   }
 
   function relationship(id, type, target) {
@@ -214,7 +301,7 @@
     const sheetTags = names.map((name, i) => '<sheet name="' + spreadsheetText(name) + '" sheetId="' + (i + 1) +
       '" r:id="rId' + (i + 1) + '"/>');
     const printTitles = names.map((name, i) => '<definedName name="_xlnm.Print_Titles" localSheetId="' + i +
-      '">' + spreadsheetText("'" + name.replaceAll("'", "''") + "'!$" + sheets[i].headerRow + ':$' + sheets[i].headerRow) + '</definedName>');
+      '">' + spreadsheetText("'" + name.replaceAll("'", "''") + "'!$" + sheets[i].firstHeaderRow + ':$' + sheets[i].headerRow) + '</definedName>');
     const workbook = XML + '<workbook xmlns="' + MAIN + '" xmlns:r="' + DOC_REL + '">' +
       '<bookViews><workbookView activeTab="0"/></bookViews><sheets>' + sheetTags.join('') + '</sheets>' +
       '<definedNames>' + printTitles.join('') + '</definedNames></workbook>';

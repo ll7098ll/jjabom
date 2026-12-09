@@ -78,8 +78,14 @@
       return [table('학년별 주간 운영 시수', view.year + '학년도 · ' + start + ' ~ ' + dates[6] + ' · 단위 차시',
         headers, headers.map(() => 12), rows)];
     }
+    const basic = basicAllocation(view);
+    const actual = AcademicSchoolReport.build({...view, school}).tables.find(item => item.title === '주별 운영 시수');
+    return [basic, actual];
+  }
+
+  function basicAllocation(view) {
     const rows = [];
-    for (const grade of grades) {
+    for (const grade of view.plan.grades) {
       let previous;
       for (const date of versionDates(view, grade)) {
         const counts = dayCounts(view, grade.grade, view.E.effectiveVersion(grade, date));
@@ -89,10 +95,8 @@
         previous = counts;
       }
     }
-    const basic = table('학년·요일별 수업시간 배당', view.year + '학년도 · 기본시간표 기준 · 단위 차시',
+    return table('학년·요일별 수업시간 배당', view.year + '학년도 · 기본시간표 기준 · 단위 차시',
       ['학년', '적용 시작일', ...weekdays, '주당 합계'], [11,19,9,9,9,9,9,13], rows);
-    const actual = AcademicSchoolReport.build({...view, school}).tables.find(item => item.title === '주별 운영 시수');
-    return [basic, actual];
   }
 
   function timetable(view) {
@@ -171,7 +175,7 @@
       ['기간·행사', '시작일', '종료일', '대상'], [34,22,22,18], rows)];
   }
 
-  const api = {calendar,monthlyTotals,weekly,timetable,adjustments,ranges};
+  const api = {calendar,monthlyTotals,weekly,basicAllocation,timetable,adjustments,ranges};
   globalThis.AcademicExportTables = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

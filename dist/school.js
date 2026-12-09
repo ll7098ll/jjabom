@@ -170,6 +170,11 @@
     for (const type of ['teachers', 'rooms'])
       next[type] = [...$(type).children].map(row => {
         const item = { id: row.dataset.id, name: row.querySelector('input').value.trim() };
+        if (type === 'rooms') {
+          const savedRoom = profile.rooms.find(room => room.id === item.id);
+          if (savedRoom?.kind != null) item.kind = savedRoom.kind;
+          if (savedRoom?.capacity != null && TimetableVisits.isAuditorium(item)) item.capacity = savedRoom.capacity;
+        }
         const cap = row.querySelector('.weekly-cap input');
         if (cap?.value) item.maxWeeklyHours = cap.valueAsNumber;
         return item;
@@ -294,10 +299,8 @@
       const file = $('backup-file').files[0];
       if (!file) return;
       const backup = JSON.parse(await file.text());
-      const target = backup?.year, name = backup?.profile?.schoolName;
-      if (backup?.format !== 'sigan.school.backup.v1' || !Number.isInteger(target) || target < 2026 || target > 2100 ||
-          backup.profile?.year !== target || typeof name !== 'string' || !name.trim() || !Array.isArray(backup.terms) || backup.terms.length !== 2)
-        throw new Error('학년도 백업 저장으로 받은 JSON 파일을 선택하세요.');
+      W.validateBackup(backup);
+      const target = backup.year, name = backup.profile.schoolName;
       const existing = W.read(target);
       const scope = document.createDocumentFragment();
       const identity = document.createElement('div');

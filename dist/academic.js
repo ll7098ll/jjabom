@@ -162,8 +162,9 @@
       gradeSubjects.set(grade,subjects);
       return subjects;
     }
+    const profile = SchoolWorkspace.read(year);
     return {plan,year,month,E,storageKey:key(year),school:schoolSummary(),subjectsForGrade,timetableForTerm,getProjector,
-      rooms:SchoolWorkspace.read(year)?.rooms || [],
+      schoolName:profile?.schoolName || '', rooms:profile?.rooms || [],
       host:$('panel'),escape,option,modal,close:()=>dialog.close(),notify,onChange:changed,save,updatePageTitle,
       get reportTerm(){return reportTerm;},selectReportTerm(value){reportTerm=value;},
       openClass(classId){selectedClass=classId;focusAfterNavigation='[data-class-picker]';location.hash='classes';},
@@ -497,7 +498,7 @@
       bandStates:lower=>currentCohortGrades(lower).map(g=>bandState(g,view.plan)),
       classId:tab==='classes' ? document.querySelector('[data-class-picker]')?.value : null,
       grade:tab==='allocation' ? allocationGrade : detailGrade,
-      type:{calendar:'calendar',report:'subjects',allocation:'allocation',classes:'classes'}[tab]
+      type:{calendar:'office8',report:'subjects',allocation:'office7',classes:'classes'}[tab]
     };
   }
   function openExports() {
@@ -518,11 +519,12 @@
       const report=AcademicExports.printReport(view,exportOptions(view));
       if (!report) {host.textContent='출력할 자료가 없습니다.';return;}
       AcademicReport.printData(report,host,escape);
+      if (report.tables[0].office?.caption) return;
       const logo=document.createElement('img');
       logo.className='print-brand';logo.src='jjabom-logo.svg';logo.alt='짜봄';logo.width=72;logo.height=24;
       const heading=document.createElement('h1');
       heading.textContent=report.title;
-      host.prepend(logo,heading);
+      (host.querySelector('.print-section') || host).prepend(logo,heading);
     } catch (failure) {host.textContent=failure.message || '출력할 자료를 확인하세요.';}
   });
   $('print-plan').onclick=()=>{

@@ -82,6 +82,45 @@ test('optional teacher weekly limit persists through timetable edits and can be 
   assert.equal(W.syncModel(2026,model,1).teachers[0].maxWeeklyHours,undefined);
 });
 
+test('auditorium capacity survives term changes and cannot be reduced below simultaneous use', () => {
+  const profile=school();
+  profile.rooms=[{id:'hall',name:'다목적실'}];
+  profile.classes.push({id:'4b',name:'4학년 2반',grade:4},{id:'4c',name:'4학년 3반',grade:4});
+  profile.teachers.push({id:'guest',name:'예술강사'});
+  W.saveProfile(profile);
+  const first=W.syncModel(2026,null,1);
+  Object.assign(first.rooms[0],{kind:'auditorium',capacity:3});
+  W.saveTimetable(2026,{model:first,result:{ok:true,lessons:[]}},1);
+
+  const second=W.syncModel(2026,null,2);
+  assert.equal(second.rooms[0].kind,'auditorium');
+  assert.equal(second.rooms[0].capacity,3);
+  const req={id:'pe-1',teacherId:'teacher',classId:cls.id,roomId:'hall',subjectId:'pe',hours:1};
+  second.requirements.push(req);
+  second.visits=[{id:'acting',teacherId:'guest',classId:'4b',roomId:'hall',slot:1,
+    start:'2026-09-07',end:'2026-09-07',role:'예술강사',title:'연극'}];
+  second.rooms[0].bookings=[{id:'fixed',label:'체육',classId:'4c',slot:1}];
+  const applied={model:second,result:{ok:true,lessons:[{...req,requirementId:req.id,slot:1}]}};
+  W.saveTimetable(2026,{...applied,confirmed:structuredClone(applied)},2);
+
+  const smaller=W.read(2026);
+  smaller.rooms[0].capacity=2;
+  assert.throws(()=>W.saveProfile(smaller),/2학기 편성안.*월요일 2교시.*다목적실.*겹칩니다/);
+  // Only the applied version still has three concurrent classes.
+  const edited=structuredClone(applied);
+  edited.model.rooms[0].bookings=[];
+  W.saveTimetable(2026,{...edited,confirmed:applied},2);
+  const draft=W.syncModel(2026,null,1);
+  draft.rooms[0].capacity=2;
+  assert.throws(()=>W.saveTimetable(2026,{model:draft,result:{ok:true,lessons:[]}},1),/2학기 적용본/);
+  assert.equal(W.read(2026).rooms[0].capacity,3);
+  W.saveTimetable(2026,{...edited,confirmed:edited},2);
+  W.saveProfile(smaller);
+  W.restore(W.backup(2026));
+  assert.equal(W.syncModel(2026,second,2).rooms[0].capacity,2);
+  assert.throws(()=>W.saveProfile({...smaller,rooms:[{...smaller.rooms[0],capacity:0}]}),/학급 수/);
+});
+
 test('school hours change both directions; a class-only adjustment never changes grade defaults', () => {
   const profile=school();
   profile.gradeHours[4]=[4,6,5,5,6];
@@ -139,6 +178,82 @@ test('legacy import maps real classes, retains bookings/results and never duplic
   const before=[...localStorage.items.entries()];
   assert.throws(()=>W.importLegacy(2026,saved,saved.revision),/이미/);
   assert.deepEqual([...localStorage.items.entries()],before);
+});
+
+test('legacy class and grade room allocations follow the original timetable IDs into its school term', () => {
+  const {legacy}=legacyRecords();
+  const requests=[{id:'class-use',slot:0,classId:legacy.model.classes[0].id},{id:'grade-use',slot:1,grade:3}];
+  legacy.model.rooms[0].allocations=requests;
+  put('sigan.timetable.v1',legacy);
+  W.importLegacy(2026,{...W.defaultProfile(2026),schoolName:'옛자료초'},0);
+  const table=W.syncModel(2026,W.loadTimetable(2026,1).model);
+  assert.deepEqual(table.rooms[0].allocations,requests);
+  assert.ok(table.classes.some(cls=>cls.id===requests[0].classId));
+  assert.equal(W.read(2026).rooms[0].allocations,undefined);
+  assert.equal(W.syncModel(2026,null,2).rooms[0].allocations,undefined);
+});
+
+test('priority room requests survive term saves and backups even when higher-priority lessons use all seats', () => {
+  const profile=school();
+  profile.rooms[0]={id:'hall',name:'강당',kind:'auditorium',capacity:2};
+  profile.classes.push({id:'b',name:'4학년 2반',grade:4});
+  W.saveProfile(profile);
+  const model=W.syncModel(2026,null);
+  const requests=[{id:'class-use',slot:0,classId:'b'},{id:'grade-use',slot:0,grade:4}];
+  model.rooms[0].allocations=requests;
+  const req={id:'weekly',classId:cls.id,teacherId:'teacher',roomId:'hall',subjectId:'science',hours:1};
+  model.requirements=[req];
+  const snapshot={model,result:{ok:true,lessons:[{...req,requirementId:req.id,slot:0}]}};
+  W.saveTimetable(2026,{...snapshot,confirmed:structuredClone(snapshot)});
+  const smaller=W.read(2026);
+  smaller.rooms[0].capacity=1;
+  W.saveProfile(smaller,smaller.revision);
+  const data=W.backup(2026);
+  W.restore(data);
+  assert.deepEqual(W.loadTimetable(2026).confirmed.model.rooms[0].allocations,requests);
+  const synced=W.syncModel(2026,W.loadTimetable(2026).model);
+  assert.equal(synced.rooms[0].capacity,1);
+  assert.deepEqual(synced.rooms[0].allocations,requests);
+  assert.equal(W.syncModel(2026,null,2).rooms[0].allocations,undefined);
+
+  const changed=W.read(2026);
+  changed.classes=changed.classes.filter(c=>c.id!=='b');
+  assert.throws(()=>W.saveProfile(changed),/4학년 2반.*연결/);
+  // Keep an applied room reference even after removing the draft requests.
+  synced.rooms[0].allocations=[];
+  W.saveTimetable(2026,{model:synced,result:snapshot.result,confirmed:W.loadTimetable(2026).confirmed});
+  assert.throws(()=>W.saveProfile(changed),/4학년 2반.*연결/);
+  W.saveTimetable(2026,{model:synced,result:snapshot.result,confirmed:null});
+  W.saveProfile(changed);
+  assert.deepEqual(W.read(2026).classes.map(c=>c.id),[cls.id]);
+});
+
+test('school room requests reject damaged references before saving or replacing a backup', () => {
+  W.saveProfile(school());
+  const model=W.syncModel(2026,null);
+  model.rooms[0].allocations=[{id:'use',slot:0,grade:4}];
+  const snapshot={model,result:{ok:true,lessons:[]}};
+  W.saveTimetable(2026,snapshot);
+  const removed=W.read(2026);
+  removed.rooms=[];
+  assert.throws(()=>W.saveProfile(removed),/과학실.*연결/);
+  const before=[...localStorage.items.entries()];
+  const bad=structuredClone(snapshot);
+  bad.model.rooms[0].allocations[0]={id:'use',slot:0,classId:'missing'};
+  assert.throws(()=>W.saveTimetable(2026,bad));
+  const data=W.backup(2026);
+  data.terms[0].confirmed=bad;
+  assert.throws(()=>W.restore(data),/1학기 적용본/);
+  delete data.terms[0].confirmed;
+  data.profile.rooms=[];
+  assert.throws(()=>W.restore(data),/기본정보/);
+  assert.deepEqual([...localStorage.items.entries()],before);
+  // Grade-level requests remain meaningful even while a grade has no registered class.
+  const emptyGrade=W.read(2026);
+  emptyGrade.classes=[];
+  W.saveProfile(emptyGrade);
+  assert.deepEqual(W.syncModel(2026,W.loadTimetable(2026).model).rooms[0].allocations,
+    [{id:'use',slot:0,grade:4}]);
 });
 
 test('legacy unambiguous teacher matches use one identifier in both class templates and event period assignments', () => {
@@ -202,4 +317,23 @@ test('restore rejects damaged grade rows and confirmed models without overwritin
   badConfirmed.terms[0]={model:W.syncModel(2026,null),confirmed:{model:{classes:{},subjects:{}},result:{lessons:[]}}};
   assert.throws(()=>W.restore(badConfirmed));
   assert.deepEqual([...localStorage.items.entries()],before);
+});
+
+test('backup preview and restore reject applied overlaps while an old draft remains editable', () => {
+  W.saveProfile(school());
+  const data=W.backup(2026), model=W.syncModel(2026,null,1);
+  const req={id:'r',classId:cls.id,teacherId:'teacher',subjectId:'science',roomId:'lab',hours:1};
+  model.requirements=[req];
+  model.visits=[{id:'v',classId:cls.id,teacherId:'teacher',roomId:'lab',title:'발표',role:'강사',
+    slot:0,start:'2026-03-09',end:'2026-03-09'}];
+  const snapshot={model,result:{ok:true,lessons:[{...req,requirementId:req.id,slot:0}]}};
+  data.terms[0]={...snapshot,confirmed:structuredClone(snapshot)};
+  const before=[...localStorage.items.entries()];
+  for (const validate of [W.validateBackup,W.restore]) {
+    assert.throws(()=>validate(data),/1학기 적용본.*2026-03-09 1교시.*김선생.*겹칩니다/);
+    assert.deepEqual([...localStorage.items.entries()],before);
+  }
+  delete data.terms[0].confirmed;
+  W.restore(data);
+  assert.deepEqual(W.loadTimetable(2026,1),snapshot);
 });

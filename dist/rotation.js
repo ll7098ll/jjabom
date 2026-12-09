@@ -23,23 +23,8 @@
     if (!slots.length && !extraSlots.length) return fail('매주 가능한 교시 또는 날짜별 교시를 추가하세요.');
     if (!slots.every(validSlot) || extraSlots.some(s => !inRange(s.date) || !validSlot(s.slot) || dayOf(s.date) !== Math.floor(s.slot/8)) ||
         excludedDates.some(d => !inRange(d))) return fail('가능 시간과 제외일이 수업 기간 및 현재 교시에 맞는지 확인하세요.');
-    const fixed = new Set(teacher.blocked || []);
-    const weeklyClasses = Array.from({length:40}, () => new Set());
-    for (const [id, blocked] of Object.entries(model.classBlocked || {})) for (const slot of blocked) weeklyClasses[slot]?.add(id);
-    for (const r of model.rooms || []) {
-      if (r.id === roomId) for (const slot of r.blocked || []) fixed.add(slot);
-      for (const b of r.bookings || []) {
-        if (r.id === roomId) fixed.add(b.slot);
-        if (b.classId) weeklyClasses[b.slot].add(b.classId);
-      }
-    }
-    const reqRooms = new Map(model.requirements.map(r => [r.id, r.roomId]));
-    const projector = schoolPlan && model.integration && IntegratedSchedule.createProjector({plan:schoolPlan,
-      model:{...model, visits:(model.visits || []).filter(v=>!config.id || v.rotationId!==config.id)}, result:{lessons}});
-    for (const l of projector ? [] : lessons) {
-      if (l.teacherId === teacherId || (roomId && reqRooms.get(l.requirementId) === roomId)) fixed.add(l.slot);
-      weeklyClasses[l.slot].add(l.classId);
-    }
+    const at = dates.createAvailability(model, lessons, schoolPlan);
+    const conflicts = new Map();
     const booked = Array.from({length:40}, () => []);
     for (const v of model.visits || []) if (!config.id || v.rotationId !== config.id) booked[v.slot].push(v);
     const extra = new Map();
@@ -54,17 +39,18 @@
       const day = dayOf(date);
       const available = new Set([...slots.filter(s => Math.floor(s/8) === day), ...(extra.get(date) || [])]);
       for (const slot of [...available].sort((a,b)=>a-b)) {
-        if (fixed.has(slot)) continue;
-        const active = booked[slot].filter(v => v.start <= date && date <= v.end);
-        if (active.some(v => v.teacherId === teacherId || (roomId && v.roomId === roomId))) continue;
-        const blocked = new Set([...weeklyClasses[slot], ...active.map(v=>v.classId)]);
-        let resourceBusy = false;
-        if (projector) for (const cls of model.classes) {
-          const dayPlan = projector.resolveDay(cls,date), cell = dayPlan.lessons[slot % 8];
-          if (!cell || cell.kind !== 'academic' || cell.teacherId || cell.roomId) blocked.add(cls.id);
-          if (cell && (cell.teacherId === teacherId || (roomId && cell.roomId === roomId))) resourceBusy = true;
+        const availability = at(date, slot);
+        for (const visit of booked[slot]) {
+          if (visit.start <= date && date <= visit.end) availability.reserveVisit(visit);
         }
-        if (!resourceBusy) times.push({date, slot, blocked});
+        const blocked = new Set(availability.closedClasses);
+        for (const {classId} of targets) {
+          const issue = availability.conflict({classId, teacherId, roomId, title: config.title || '순환'});
+          if (!issue) continue;
+          if (!conflicts.has(classId)) conflicts.set(classId, issue);
+          blocked.add(classId);
+        }
+        if (targets.some(t => !blocked.has(t.classId))) times.push({date, slot, blocked});
       }
     }
     // An alternating path moves earlier classes only when a free compatible time cannot be used directly.
@@ -104,8 +90,17 @@
       }
       if (!progressed) break;
     }
-    return {error:null, sessions:times.flatMap(({date,slot},i)=>owner[i]<0?[]:[{date,slot,classId:targets[owner[i]].classId}]),
-      missing:targets.flatMap((t,i)=>counts[i]<t.hours?[{classId:t.classId,hours:t.hours-counts[i]}]:[])};
+    const sessions = times.flatMap(({date,slot},i)=>owner[i]<0?[]:[{date,slot,classId:targets[owner[i]].classId}]);
+    const missing = targets.flatMap((t,i)=>counts[i]<t.hours?[{classId:t.classId,hours:t.hours-counts[i]}]:[]);
+    for (const {classId} of missing) {
+      if (conflicts.has(classId)) continue;
+      const i = times.findIndex((time,i) => !time.blocked.has(classId) && owner[i] >= 0 && targets[owner[i]].classId !== classId);
+      if (i < 0) continue;
+      const {date,slot} = times[i], other = model.classes.find(cls => cls.id === targets[owner[i]].classId);
+      conflicts.set(classId, date + ' ' + (slot % 8 + 1) + '교시는 ' + (teacher.name || teacher.id) +
+        ' 선생님의 ' + (other.name || other.id) + ' 순환 수업과 겹칩니다.');
+    }
+    return {error:null, sessions, missing, conflicts:[...new Set(missing.map(t => conflicts.get(t.classId)).filter(Boolean))]};
   }
   globalThis.TimetableRotation={plan};
   if (typeof module!=='undefined' && module.exports) module.exports={plan};

@@ -31,10 +31,10 @@
     const byClass = new Map();
     for (const lesson of weekly) {
       const req = requirements.get(lesson.requirementId);
-      const cls = lesson.classId || req?.classId;
+      const cls = req ? req.classId : lesson.classId;
       if (!cls || !Number.isInteger(lesson.slot) || lesson.slot < 0 || lesson.slot >= 40) continue;
       if (!byClass.has(cls)) byClass.set(cls, []);
-      byClass.get(cls).push({...req, ...lesson, roomId: lesson.roomId ?? req?.roomId ?? null});
+      byClass.get(cls).push({...lesson, ...req, roomId: (req ? req.roomId : lesson.roomId) || null});
     }
     return {model, byClass, subjects: index(model.subjects), teachers: index(model.teachers),
       rooms: index(model.rooms), rotations: index(model.rotations), visitWeeks: new Map()};
@@ -89,51 +89,82 @@
         roomId: assignment?.roomId && (event || cell.subjectId) ? assignment.roomId : null,
         requirementId: null, visitId: null, linkedVisitId: event ? assignment?.visitId || event.visitId || null : null};
     });
-    return {...day, classId: row.id, impacts: []};
+    return {...day, classId: row.id, className: row.name, impacts: []};
   }
 
-  function impact(day, lesson, code, reason) {
-    day.impacts.push({date: day.date, classId: day.classId, period: lesson.period, code, reason, lesson});
+  function impact(day, lesson, code, reason, timetableConflict = false) {
+    day.impacts.push({date: day.date, classId: day.classId, period: lesson.period, code, reason, lesson, timetableConflict});
   }
 
   // Reservations belong to the civil date. A Friday following the Monday
   // template must still honor Friday staff availability and room bookings.
-  function blocked(data, lesson, day, days) {
-    const slot = slotAt(day.weekday, lesson.period);
-    if (slot === null) return '';
-    if (data.teachers.get(lesson.teacherId)?.blocked?.includes(slot)) return '담당 교사 수업 불가';
-    if (data.model.classBlocked?.[day.classId]?.includes(slot)) return '학급 전담 수업 불가';
-    for (const room of data.rooms.values()) {
-      if (room.id === lesson.roomId && room.blocked?.includes(slot)) return '특별실 사용 불가';
-      const reserved = room.bookings?.find(b => {
-        const ownerDay = days.get(b.classId);
-        return b.slot === slot && (room.id === lesson.roomId || b.classId === day.classId) &&
-          (!ownerDay || ownerDay.lessons.length >= lesson.period);
-      });
-      if (reserved) return room.name + ' 고정 사용 · ' + reserved.label;
+  function dailyResources(data, days) {
+    const weekday = days.values().next().value?.weekday;
+    const uses = new Map();
+    const key = (type, id, period) => JSON.stringify([type, id, period]);
+    function record(type, id, period, entry) {
+      if (!id) return;
+      const k = key(type, id, period);
+      if (!uses.has(k)) uses.set(k, []);
+      uses.get(k).push(entry);
     }
-    return '';
-  }
-
-  function resourceKeys(lesson) {
-    const keys = [];
-    if (lesson.teacherId) keys.push(JSON.stringify(['teacher', lesson.teacherId, lesson.period]));
-    if (lesson.roomId) keys.push(JSON.stringify(['room', lesson.roomId, lesson.period]));
-    return keys;
+    for (const room of data.rooms.values()) {
+      for (const booking of room.bookings || []) {
+        const period = booking.slot % 8 + 1;
+        const owner = days.get(booking.classId);
+        if (Math.floor(booking.slot / 8) !== weekday || (owner && owner.lessons.length < period)) continue;
+        const entry = {label: room.name + ' 고정 사용 ‘' + booking.label + '’', units: V.bookingUnits(room, booking), timetable:true};
+        record('room', room.id, period, entry);
+        record('class', booking.classId, period, entry);
+      }
+    }
+    function conflict(lesson) {
+      const {period, classId, teacherId, roomId} = lesson;
+      const slot = slotAt(weekday, period);
+      const room = data.rooms.get(roomId);
+      if (data.teachers.get(teacherId)?.blocked?.includes(slot)) return {reason:'담당 교사 수업 불가'};
+      if (data.model.classBlocked?.[classId]?.includes(slot)) return {reason:'학급 전담 수업 불가'};
+      if (room?.blocked?.includes(slot)) return {reason:room.name + ' 사용 불가'};
+      const booking = uses.get(key('class', classId, period))?.[0];
+      if (booking) return {reason:'학급 시간이 ' + booking.label + ' 일정과 겹칩니다.', timetable:true};
+      // An event and its explicitly linked visit are the same class period.
+      const otherUses = (type, id) => (uses.get(key(type, id, period)) || []).filter(entry => entry.classId !== classId);
+      const teacherUse = otherUses('teacher', teacherId)[0];
+      if (teacherUse) return {reason:(data.teachers.get(teacherId)?.name || '담당 교사') + ' 시간이 ' + teacherUse.label + ' 일정과 겹칩니다.',
+        timetable:teacherUse.timetable};
+      const roomUses = otherUses('room', roomId);
+      if (roomUses.reduce((total, entry) => total + entry.units, 0) >= V.roomCapacity(room)) {
+        return {reason:(room?.name || '특별실') + ' 사용 시간이 ' + roomUses.map(entry => entry.label).join(', ') + ' 일정과 겹칩니다.',
+          timetable:roomUses.some(entry => entry.timetable)};
+      }
+      return null;
+    }
+    function reserve(lesson, previous) {
+      const {classId, period} = lesson;
+      const entry = {classId, units: 1, label: days.get(classId).className + ' ‘' + lesson.title + '’',
+        timetable:Boolean(lesson.requirementId || lesson.visitId)};
+      if (lesson.teacherId !== previous?.teacherId) record('teacher', lesson.teacherId, period, entry);
+      if (lesson.roomId !== previous?.roomId) record('room', lesson.roomId, period, entry);
+    }
+    return {conflict, reserve};
   }
 
   function placeSpecialists(days, candidates, data) {
-    const occupied = new Map();
-    function reserve(lesson) {
-      for (const key of resourceKeys(lesson)) occupied.set(key, lesson.classId);
+    const resources = dailyResources(data, days);
+    function reserveAcademic(day, lesson) {
+      const clash = resources.conflict(lesson);
+      if (clash) {
+        impact(day, {...lesson}, 'resource', clash.reason, clash.timetable);
+        // An event still uses its assigned room when only its teacher is unavailable.
+        if (lesson.teacherId && resources.conflict({...lesson, roomId:null})) lesson.teacherId = null;
+        if (lesson.roomId && resources.conflict({...lesson, teacherId:null})) lesson.roomId = null;
+      }
+      resources.reserve(lesson);
     }
-    // Keep the academic event's stated attribution even if its teacher or
-    // room is also requested by another class. Surface the clash for review.
     for (const day of days.values()) {
       for (const lesson of day.lessons) {
-        if (lesson.kind !== 'event') continue;
-        if (resourceKeys(lesson).some(key => occupied.has(key))) impact(day, lesson, 'resource', '다른 학급 행사와 담당 교사·특별실 중복');
-        reserve(lesson);
+        if (lesson.kind !== 'event' || (!lesson.teacherId && !lesson.roomId)) continue;
+        reserveAcademic(day, lesson);
       }
     }
     // Specific dated commitments precede the repeating template. Equal
@@ -149,18 +180,24 @@
         if (lesson.visitId && cell.linkedVisitId === lesson.visitId) {
           const linked = {...cell, teacherId: cell.teacherId || lesson.teacherId, roomId: cell.roomId || lesson.roomId,
             weeklySubjectId: lesson.weeklySubjectId, rotationId: lesson.rotationId, role: lesson.role, visitId: lesson.visitId};
-          const overlaps = resourceKeys(linked).some(key => occupied.has(key) && occupied.get(key) !== day.classId);
-          if (!overlaps && !blocked(data, linked, day, days)) {
+          const clash = resources.conflict(linked);
+          if (!clash) {
             day.lessons[lesson.period - 1] = linked;
-            reserve(linked);
-            continue;
-          }
+            resources.reserve(linked, cell);
+          } else impact(day, lesson, 'resource', clash.reason);
+          continue;
         }
-        impact(day, lesson, 'event', '행사 대체 · ' + cell.title);
+        if (lesson.visitId) impact(day, lesson, 'overlap', '‘' + lesson.title + '’ 시간이 학급 행사 ‘' + cell.title + '’ 일정과 겹칩니다.');
+        else impact(day, lesson, 'event', '행사 대체 · ' + cell.title);
         continue;
       }
       if (cell.kind !== 'academic') {
-        impact(day, lesson, 'overlap', '학급 수업 중복 · ' + cell.title);
+        impact(day, lesson, 'overlap', '학급 수업 시간이 ‘' + cell.title + '’ 일정과 겹칩니다.');
+        continue;
+      }
+      if (lesson.kind !== 'weekly' && (cell.teacherId || cell.roomId)) {
+        const existing = [cell.title, data.teachers.get(cell.teacherId)?.name, data.rooms.get(cell.roomId)?.name].filter(Boolean);
+        impact(day, lesson, 'overlap', '‘' + lesson.title + '’ 시간이 학급 기본 수업 ‘' + existing.join(' · ') + '’ 일정과 겹칩니다.');
         continue;
       }
       if (data.model.integration && lesson.kind === 'weekly' && cell.subjectId &&
@@ -168,13 +205,13 @@
         impact(day, lesson, 'template-change', '학급 기본시간표 변경 · ' + cell.subjectName);
         continue;
       }
-      const unavailable = blocked(data, lesson, day, days);
-      if (unavailable || resourceKeys(lesson).some(key => occupied.has(key))) {
-        impact(day, lesson, 'resource', unavailable || '다른 학급 수업과 담당 교사·특별실 중복');
+      const unavailable = resources.conflict(lesson);
+      if (unavailable) {
+        impact(day, lesson, 'resource', unavailable.reason);
         continue;
       }
       day.lessons[lesson.period - 1] = {...cell, ...lesson};
-      reserve(lesson);
+      resources.reserve(lesson);
       if (cell.subjectId && cell.subjectId !== lesson.subjectId) {
         impact(day, cell, 'subject-change', (cell.subjectName || '미배정') + ' → ' + (lesson.subjectId ? lesson.subjectName : '교과 미지정'));
       }
@@ -183,12 +220,7 @@
     for (const day of days.values()) {
       for (const cell of day.lessons) {
         if (cell.kind !== 'academic' || (!cell.teacherId && !cell.roomId)) continue;
-        const unavailable = blocked(data, cell, day, days);
-        if (unavailable || resourceKeys(cell).some(key => occupied.has(key))) {
-          impact(day, {...cell}, 'resource', unavailable || '담당 교사·특별실 중복으로 배정 확인 필요');
-          cell.teacherId = null;
-          cell.roomId = null;
-        } else reserve(cell);
+        reserveAcademic(day, cell);
       }
       day.impacts.sort((a, b) => a.period - b.period);
     }
@@ -287,7 +319,20 @@
       }
       return {days, annual, terms, months};
     }
-    return {resolveDay, summarize};
+    function firstSpecialistConflict(start, end) {
+      for (const date of E.datesBetween(start, end)) {
+        const cached = daysByDate.has(date);
+        const days = forDate(date);
+        if (!cached) daysByDate.delete(date);
+        for (const day of days.values()) {
+          const clash = day.impacts.find(({code, lesson, timetableConflict}) =>
+            (lesson.requirementId || lesson.visitId || timetableConflict) && (code === 'resource' || code === 'overlap'));
+          if (clash) return {...clash, className: day.className};
+        }
+      }
+      return null;
+    }
+    return {resolveDay, summarize, firstSpecialistConflict};
   }
 
   const api = {createProjector, resolveDay: options => createProjector(options).resolveDay(options.cls, options.date),
