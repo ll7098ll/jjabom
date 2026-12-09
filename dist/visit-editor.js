@@ -10,7 +10,7 @@
   function weekday(iso) { return (new Date(iso + 'T00:00:00Z').getUTCDay() + 6) % 7; }
   let activeDialog;
 
-  function open(model, baseLessons, onSave, { focusId, date, openRotation } = {}) {
+  function open(model, baseLessons, onSave, { focusId, date, openRotation, schoolPlan } = {}) {
     if (activeDialog?.open) activeDialog.close();
     const api = globalThis.TimetableVisits;
     const draft = structuredClone(model);
@@ -19,7 +19,7 @@
 
     function fromVisit(v) {
       return { id: v.id, teacherId: v.teacherId, newName: '', role: v.role, title: v.title, classId: v.classId,
-        roomId: v.roomId || '', mode: v.start === v.end ? 'once' : 'weekly', start: v.start, end: v.end,
+        roomId: v.roomId || '', academicSubjectId: v.academicSubjectId || '', mode: v.start === v.end ? 'once' : 'weekly', start: v.start, end: v.end,
         day: Math.floor(v.slot / 8), period: v.slot % 8 };
     }
     function blank() {
@@ -84,6 +84,8 @@
           <label>담당 교사·강사<select data-visit-field="teacherId">${entityOptions(draft.teachers, f.teacherId)}${option('', '새 담당자 등록', f.teacherId)}</select></label>
           ${f.teacherId ? '' : `<label class="ve-wide">새 담당자 이름<input type="text" data-visit-field="newName" value="${escape(f.newName)}" placeholder="교사 또는 강사 이름" required></label>`}
           <label>수업 학급<select data-visit-field="classId" required>${entityOptions(draft.classes, f.classId)}</select></label>
+          ${model.integration ? `<label>시수를 반영할 교과<select data-visit-field="academicSubjectId">${option('', '미지정', f.academicSubjectId)}${entityOptions(
+            AcademicCurriculum.get(TimetableEngine.gradeOf(draft.classes.find(cls => cls.id === f.classId)) || 1, model.integration.year).subjects, f.academicSubjectId)}</select></label>` : ''}
           <label>특별실<select data-visit-field="roomId">${option('', '미지정', f.roomId)}${entityOptions(draft.rooms || [], f.roomId)}</select></label>
         </div>
         <section class="ve-schedule" aria-label="수업 일정"><div class="ve-fields">
@@ -133,10 +135,17 @@
         if (!api.shiftDate(f.start, 0)) { issue(f, 'start', '수업 날짜를 입력해 주세요.'); return; }
         if (!api.shiftDate(end, 0) || end < f.start) { issue(f, 'end', '종료일은 시작일과 같거나 늦어야 합니다.'); return; }
         const day = once ? weekday(f.start) : f.day;
+        if (schoolPlan) {
+          const bounds = AcademicEngine.bounds(schoolPlan.year);
+          const termStart = model.integration.term === 1 ? bounds.start : schoolPlan.secondTerm;
+          const termEnd = model.integration.term === 1 ? api.shiftDate(schoolPlan.secondTerm,-1) : bounds.end;
+          if (f.start < termStart || end > termEnd) { issue(f,'start','선택한 학기의 날짜 안에서 등록해 주세요. 학기를 걸치는 수업은 학기별로 나누어 등록하세요.'); return; }
+        }
         if (day > 4) { issue(f, 'start', '수업 날짜를 월요일부터 금요일 중에서 선택해 주세요.'); return; }
         const visit = { id: f.id, teacherId, role: f.role, title: f.title.trim(), classId: f.classId,
           start: f.start, end, slot: day * 8 + f.period };
         if (f.roomId) visit.roomId = f.roomId;
+        if (f.academicSubjectId) visit.academicSubjectId = f.academicSubjectId;
         if (originals.get(f.id)?.rotationId) visit.rotationId = originals.get(f.id).rotationId;
         if (!api.firstDate(visit)) { issue(f, 'day', '선택한 기간에 수업 요일이 없습니다. 날짜 범위나 요일을 바꿔 주세요.'); return; }
         visits.push(visit);
@@ -168,7 +177,8 @@
         return;
       }
       const focusVisit = visits.find(v => v.id === selected?.id);
-      onSave(result, focusVisit ? api.firstDate(focusVisit) : initialDate);
+      const errorSaving = onSave(result, focusVisit ? api.firstDate(focusVisit) : initialDate);
+      if (typeof errorSaving === 'string') { feedback.textContent = errorSaving; return; }
       dialog.close();
     }
 
@@ -180,6 +190,11 @@
       feedback.replaceChildren();
       input.removeAttribute('aria-invalid');
       selected[key] = key === 'day' || key === 'period' ? Number(input.value) : input.value;
+      if (model.integration && key === 'classId') {
+        const grade = TimetableEngine.gradeOf(draft.classes.find(cls => cls.id === selected.classId));
+        if (!AcademicCurriculum.get(grade,model.integration.year).subjects.some(s => s.id === selected.academicSubjectId)) selected.academicSubjectId = '';
+        render(); field('classId')?.focus(); return;
+      }
       if (key === 'mode') {
         if (selected.mode === 'weekly' && (!selected.end || selected.end <= selected.start)) {
           selected.end = api.shiftDate(selected.start, 7) || selected.start;

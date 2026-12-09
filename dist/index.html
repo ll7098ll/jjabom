@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f9f8fc">
-  <meta name="description" content="전담교사의 담당 과목과 학급, 배정 조건에 맞춰 주간 시간표를 만들고 한글과 엑셀로 내려받으세요.">
+  <meta name="description" content="학교 기본정보로 학사일정과 학년별 시수를 계산하고 반·교사·특별실별 전담시간표를 편성하세요.">
   <title>시간표 공방 · 소개와 사용법</title>
   <link rel="icon" type="image/svg+xml" href="mark.svg">
   <link rel="stylesheet" href="home.css">
@@ -20,8 +20,9 @@
       <nav aria-label="메인 메뉴">
         <a href="#intro" data-select="intro" data-nav="intro" aria-current="page">서비스 소개</a>
         <a href="#register" data-select="register" data-nav="guide">사용법</a>
+        <a href="academic.html">학사일정·시수</a>
       </nav>
-      <a href="generator.html" class="open-app">생성기 열기</a>
+      <a href="school.html" class="open-app">학교 기본정보</a>
     </div>
   </header>
   <main>
@@ -32,11 +33,12 @@
         </div>
         <div class="slide-copy">
           <div id="slide-topic" class="topic">서비스 소개</div>
-          <h1 id="slide-title"><span>우리 학교</span><strong>전담시간표 만들기</strong></h1>
-          <p id="slide-body">한 교사가 맡은 여러 학년의 수업을 한 주에 배치하세요. 학급별 시수와 수업 가능 시간을 함께 반영합니다.</p>
+          <h1 id="slide-title"><span>우리 학교 학사일정과</span><strong>전담시간표</strong></h1>
+          <p id="slide-body">학급과 요일별 교시를 한 번 입력하고, 학년별 연간 시수부터 교사별 주간표까지 이어서 편성하세요.</p>
           <div class="hero-links">
-            <a class="primary-btn" href="generator.html"><i data-icon="calendar" aria-hidden="true"></i>시간표 만들기</a>
-            <a class="secondary-btn" href="#register" data-select="register" id="learn-link">사용법 보기</a>
+            <a class="primary-btn" href="school.html"><i data-icon="calendar" aria-hidden="true"></i>학교 기본정보 열기</a>
+            <a class="secondary-btn" href="academic.html">학사일정·시수</a>
+            <a class="secondary-btn" href="generator.html" id="learn-link">전담시간표</a>
           </div>
         </div>
       </div>
@@ -71,6 +73,6 @@
       </div>
     </section>
   </main>
-  <footer><div><img src="mark.svg" width="21" height="21" alt=""><span>시간표 공방</span></div><span>초등학교 전담시간표 생성기</span></footer>
+  <footer><div><img src="mark.svg" width="21" height="21" alt=""><span>시간표 공방</span></div><span>초등학교 학사일정·전담시간표</span></footer>
 </body>
 </html>

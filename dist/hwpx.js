@@ -79,13 +79,13 @@
     return '<hp:run charPrIDRef="' + charStyleId + '"><hp:t>' + text + '</hp:t></hp:run>';
   }
 
-  function cell(row, col, paragraphs) {
+  function cell(row, col, paragraphs, widths = columnWidths, rowHeight = 3800) {
     const head = row === 0;
     const background = head ? 3 : col === 0 ? 4 : 2;
     return '<hp:tc name="" header="' + Number(head) + '" hasMargin="0" protect="0" editable="0" dirty="0" borderFillIDRef="' + background + '">' +
       '<hp:subList id="" textDirection="HORIZONTAL" lineWrap="BREAK" vertAlign="CENTER" linkListIDRef="0" linkListNextIDRef="0" textWidth="0" textHeight="0" hasTextRef="0" hasNumRef="0">' +
       paragraphs + '</hp:subList><hp:cellAddr colAddr="' + col + '" rowAddr="' + row + '"/><hp:cellSpan colSpan="1" rowSpan="1"/>' +
-      '<hp:cellSz width="' + columnWidths[col] + '" height="' + (head ? 2400 : 3800) + '"/>' +
+      '<hp:cellSz width="' + widths[col] + '" height="' + (head ? 2400 : rowHeight) + '"/>' +
       '<hp:cellMargin left="420" right="420" top="240" bottom="240"/></hp:tc>';
   }
 
@@ -110,7 +110,23 @@
       });
       return '<hp:tr>' + periodCell + cells.join('') + '</hp:tr>';
     }).join('');
-    return '<hp:tbl id="' + (1200000001 + index) + '" zOrder="' + index + '" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="' + (rows.length + 1) + '" colCnt="6" cellSpacing="0" borderFillIDRef="2" noAdjust="0">' +
+    return tableXml(index, rows.length + 1, 6, head, body);
+  }
+
+  function gridTable(table, index) {
+    const weights = table.headers.map((_, col) => table.widths?.[col] || 20);
+    const totalWeight = weights.reduce((sum, value) => sum + value, 0);
+    const widths = weights.map(weight => Math.floor(width * weight / totalWeight));
+    widths[widths.length - 1] += width - widths.reduce((sum, value) => sum + value, 0);
+    const rowHeight = Number.isSafeInteger(table.rowHeight) && table.rowHeight > 0 ? table.rowHeight : 2100;
+    const rowXml = (row, n) => row.map((value, col) => cell(n, col,
+      paragraph(textRun(value, n === 0 ? 3 : 0), n === 0 || typeof value === 'number' ? 1 : 0), widths, rowHeight)).join('');
+    return tableXml(index, table.rows.length + 1, widths.length, rowXml(table.headers, 0),
+      table.rows.map((row, i) => '<hp:tr>' + rowXml(row, i + 1) + '</hp:tr>').join(''));
+  }
+
+  function tableXml(index, rowCount, columnCount, head, body) {
+    return '<hp:tbl id="' + (1200000001 + index) + '" zOrder="' + index + '" numberingType="TABLE" textWrap="TOP_AND_BOTTOM" textFlow="BOTH_SIDES" lock="0" dropcapstyle="None" pageBreak="CELL" repeatHeader="1" rowCnt="' + rowCount + '" colCnt="' + columnCount + '" cellSpacing="0" borderFillIDRef="2" noAdjust="0">' +
       '<hp:sz width="' + width + '" widthRelTo="ABSOLUTE" height="0" heightRelTo="ABSOLUTE" protect="0"/>' +
       '<hp:pos treatAsChar="0" affectLSpacing="0" flowWithText="1" allowOverlap="0" holdAnchorAndSO="0" vertRelTo="PARA" horzRelTo="COLUMN" vertAlign="TOP" horzAlign="LEFT" vertOffset="0" horzOffset="0"/>' +
       '<hp:outMargin left="0" right="0" top="0" bottom="0"/><hp:inMargin left="420" right="420" top="240" bottom="240"/>' +
@@ -124,7 +140,8 @@
       const first = index === 0;
       const heading = paragraph((first ? setup : '') + textRun(table.title, 1), 2, !first);
       const subtitle = table.subtitle ? paragraph(textRun(table.subtitle, 2), 3) : '';
-      const anchor = '<hp:run charPrIDRef="0">' + timetable(table, index) + '<hp:t/></hp:run>';
+      const contents = table.headers ? gridTable(table, index) : timetable(table, index);
+      const anchor = '<hp:run charPrIDRef="0">' + contents + '<hp:t/></hp:run>';
       return heading + subtitle + paragraph(anchor);
     }).join('');
     return XML + '<hs:sec ' + namespaces + '>' + body + '</hs:sec>';
@@ -146,8 +163,12 @@
       if (location) parts.push(location);
       return parts.join(' ');
     };
-    const previews = tables.map(table => [table.title, table.subtitle, ['교시', ...table.days].join('\t'), ...table.rows.map(row =>
-      [row.period, ...row.cells.map(lessons => lessons.map(previewLesson).join(' / '))].join('\t'))].filter(Boolean).join('\r\n'));
+    const previews = tables.map(table => {
+      const records = table.headers ? [table.headers, ...table.rows] : [
+        ['교시', ...table.days], ...table.rows.map(row => [row.period, ...row.cells.map(lessons =>
+          lessons.map(previewLesson).join(' / '))])];
+      return [table.title, table.subtitle, ...records.map(row => row.join('\t'))].filter(Boolean).join('\r\n');
+    });
     if (title !== tables[0].title) previews.unshift(title);
     const preview = previews.join('\r\n\r\n');
     return [
@@ -165,9 +186,11 @@
 
   function create(data) {
     const tables = data?.tables === undefined ? [data] : data.tables;
-    if (!Array.isArray(tables) || !tables.length || tables.some(table => !table ||
-        !Array.isArray(table.days) || table.days.length !== 5 || !Array.isArray(table.rows) ||
-        table.rows.some(row => !row || !Array.isArray(row.cells) || row.cells.length !== 5 || !row.cells.every(Array.isArray)))) {
+    if (!Array.isArray(tables) || !tables.length || tables.some(table =>
+        Array.isArray(table?.headers) ? (!table.headers.length || !Array.isArray(table.rows) ||
+          table.rows.some(row => !Array.isArray(row) || row.length !== table.headers.length)) :
+          (!Array.isArray(table?.days) || table.days.length !== 5 || !Array.isArray(table.rows) ||
+          table.rows.some(row => !row || !Array.isArray(row.cells) || row.cells.length !== 5 || !row.cells.every(Array.isArray))))) {
       throw new Error('주중 5일의 교시별 시간표가 필요합니다.');
     }
     const zip = globalThis.TimetableZip || require('./zip.js');

@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#40376e"><title>학사일정·시수 | 시간표 공방</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css"><link rel="stylesheet" href="academic.css">
+  <link rel="stylesheet" href="academic-calendar.css"><link rel="stylesheet" href="academic-allocation.css">
+  <link rel="stylesheet" href="academic-school-hours.css"><link rel="stylesheet" href="academic-school-report.css">
+  <link rel="stylesheet" href="academic-adjustment-editor.css">
+  <link rel="stylesheet" href="academic-period-editor.css">
+  <link rel="stylesheet" href="academic-year-end-editor.css">
+  <link rel="stylesheet" href="academic-year-ranges-editor.css">
+  <script defer src="academic-engine.js"></script><script defer src="academic-grades.js"></script><script defer src="curriculum.js"></script>
+  <script defer src="academic-autonomy.js"></script><script defer src="academic-band-allocation.js"></script>
+  <script defer src="academic-holidays.js"></script><script defer src="academic-periods.js"></script>
+  <script defer src="academic-year-end.js"></script><script defer src="academic-year-end-editor.js"></script>
+  <script defer src="academic-year-ranges.js"></script><script defer src="academic-year-ranges-editor.js"></script>
+  <script defer src="academic-period-editor.js"></script><script defer src="academic-adjustment-editor.js"></script><script defer src="academic-calendar.js"></script>
+  <script defer src="academic-autonomy-editor.js"></script>
+  <script defer src="academic-allocation.js"></script><script defer src="academic-week.js"></script>
+  <script defer src="zip.js"></script><script defer src="xlsx.js"></script><script defer src="hwpx.js"></script>
+  <script defer src="academic-report.js"></script><script defer src="academic-school-hours.js"></script>
+  <script defer src="academic-school-report.js"></script><script defer src="academic-export-tables.js"></script>
+  <script defer src="engine.js"></script><script defer src="visits.js"></script>
+  <script defer src="school-workspace.js"></script><script defer src="integrated-schedule.js"></script>
+  <script defer src="academic-class-exchange.js"></script><script defer src="academic-class-report.js"></script>
+  <script defer src="academic-exports.js"></script><script defer src="academic.js"></script>
+</head>
+<body class="academic">
+  <a class="skip" href="#workspace">본문으로 이동</a>
+  <aside class="sidebar" id="side">
+    <a class="brand" href="index.html"><img src="mark.svg" width="35" height="35" alt="">시간표 공방</a>
+    <nav aria-label="학사일정·시수 메뉴">
+      <a class="nav-link" id="school-link" href="school.html"><i data-i="settings"></i>학교 기본정보</a>
+      <span class="nav-label">학사일정·시수</span>
+      <a class="nav-link" href="#calendar" data-tab="calendar"><i data-i="calendar"></i>학사일정</a>
+      <a class="nav-link" href="#allocation" data-tab="allocation"><i data-i="book"></i>교육과정 시간 배당</a>
+      <a class="nav-link" href="#week" data-tab="week"><i data-i="week"></i>학년별 기본시간표</a>
+      <a class="nav-link" href="#report" data-tab="report"><i data-i="chart"></i>교과별 시수표</a>
+      <a class="nav-link" href="#classes" data-tab="classes"><i data-i="chart"></i>학급별 통합 시수</a>
+      <div class="side-divider"></div>
+      <a class="nav-link" id="generator-link" href="generator.html"><i data-i="week"></i>전담시간표 편성</a>
+    </nav>
+    <div class="workspace-footer"><i data-i="save"></i><span id="save-state" role="status">이 기기에 저장</span></div>
+  </aside>
+  <button type="button" id="nav-scrim" aria-label="메뉴 닫기" hidden></button>
+  <div class="main-shell">
+    <header class="topbar">
+      <div class="breadcrumb"><button type="button" id="nav-toggle" aria-label="메뉴 열기" aria-controls="side" aria-expanded="false"><i data-i="menu"></i></button><a href="index.html">시간표 공방</a><span>›</span><strong>학사일정·시수</strong></div>
+      <div class="top-actions"><button id="export" type="button"><i data-i="download"></i>내보내기</button><button id="print-plan" type="button"><i data-i="print"></i>인쇄</button></div>
+    </header>
+    <main id="workspace" tabindex="-1">
+      <section class="academic-hero">
+        <div class="hero-heading"><h1 id="workspace-title">전교 학사일정</h1><p id="workspace-description"></p></div>
+        <div id="calendar-totals" aria-label="학년별 연간 수업일수"></div>
+        <div class="year-stamp" aria-hidden="true"><span id="stamp-year"></span><span>학년도</span></div>
+      </section>
+      <div class="context-strip">
+        <div class="context-fields">
+          <label>학년도<select id="plan-year"></select></label>
+        </div>
+        <div class="context-actions">
+          <button type="button" class="primary-btn" id="annual-ranges" aria-controls="period-editor"><i data-i="calendar"></i>연간 기간 설정</button>
+          <button type="button" class="soft-btn" id="school-hours"><i data-i="week"></i>학년별 주간 시수</button>
+          <button type="button" class="soft-btn" id="adjustment-period" aria-haspopup="dialog"><i data-i="clock"></i>조정기·단축기</button>
+          <button type="button" class="outline-btn" id="plan-settings"><i data-i="settings"></i>학년도 설정</button>
+        </div>
+      </div>
+      <p id="calendar-check" class="calendar-check" hidden></p>
+      <div id="panel"></div>
+    </main>
+  </div>
+  <dialog id="plan-dialog" class="plan-dialog"><div id="dialog-body"></div></dialog>
+  <div id="print-content"></div><div role="status" id="live-status" aria-live="polite"></div>
+</body></html>

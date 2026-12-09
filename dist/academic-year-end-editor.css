@@ -1,0 +1,64 @@
+.ac-calendar .aye-editor {
+  display:grid;
+  gap:9px;
+  margin:0 14px 10px;
+  padding:13px 16px;
+  border:1px solid #d8d2e8;
+  border-radius:10px;
+  background:#f9f8fc;
+  color:var(--ac-ink);
+  font-size:.85rem;
+}
+.aye-editor .aye-head,.aye-editor .aye-actions,.aye-editor .aye-record {
+  display:flex; align-items:center; flex-wrap:wrap; gap:8px;
+}
+.aye-editor .aye-head { justify-content:space-between; }
+.aye-editor h3 { font-size:1rem; }
+.aye-editor h3:focus { outline:none; }
+.aye-editor .aye-clear {
+  border:0; background:transparent; padding:4px 0; color:#645676; font-size:.78rem;
+  text-underline-offset:3px; text-decoration:underline;
+}
+.aye-editor [data-ye-settings] { min-width:0; display:grid; gap:8px; }
+.aye-editor .aye-modes { display:flex; flex-wrap:wrap; gap:5px; padding:0; margin:0; border:0; }
+.aye-editor .aye-modes legend { padding:0; margin-bottom:4px; font-size:.77rem; color:var(--ac-muted); }
+.aye-editor .aye-modes label {
+  display:flex; align-items:center; gap:6px; padding:6px 9px; border:1px solid #dbd6e7;
+  border-radius:6px; background:white; font-weight:600; cursor:pointer;
+}
+.aye-editor input[type=radio],.aye-editor input[type=checkbox] { accent-color:#64529e; margin:0; }
+.aye-editor .aye-modes label:has(input:checked) { background:#eeebf7; border-color:#c2b5de; color:#513d7c; }
+.aye-editor .aye-mode-help,.aye-editor .aye-hint,.aye-editor .aye-removal,.aye-editor .aye-error {
+  margin:0; font-size:.8rem; line-height:1.5; color:var(--ac-muted);
+}
+.aye-editor .aye-error { color:#94394c; font-weight:650; }
+.aye-editor .aye-controls { display:grid; gap:7px 10px; grid-template-columns:repeat(auto-fit,minmax(135px,1fr)); align-items:start; }
+.aye-editor .aye-field { display:grid; gap:3px; min-width:0; }
+.aye-editor [data-ye-pick] {
+  justify-self:start; padding:3px 6px; border:1px solid transparent; border-radius:5px;
+  background:transparent; color:var(--ac-muted); font-size:.8rem;
+}
+.aye-editor [data-ye-pick][aria-pressed=true] { background:#eae5f5; color:#514384; border-color:#c9bfe2; font-weight:700; }
+.aye-editor .aye-field input,.aye-editor .aye-record select {
+  width:100%; max-width:190px; min-width:0; min-height:33px; padding:4px 7px; border:1px solid #cfcbdc;
+  border-radius:6px; background:white; color:var(--ac-ink); font:inherit; box-sizing:border-box;
+}
+.aye-editor .aye-record,.aye-editor .aye-same { color:#50495e; font-size:.8rem; }
+.aye-editor .aye-record select { max-width:265px; }
+.aye-editor .aye-same { display:flex; align-items:center; gap:5px; cursor:pointer; justify-self:start; }
+.aye-editor .aye-preview { min-width:0; border-top:1px solid #e3dfec; padding-top:7px; }
+.aye-editor .aye-preview summary { cursor:pointer; color:#514384; font-size:.8rem; }
+.aye-editor .aye-preview summary span { display:inline-block; color:#655d72; margin-left:7px; }
+.aye-editor .aye-table-wrap { overflow-x:auto; }
+.aye-editor table { width:100%; min-width:410px; margin-top:6px; border-collapse:collapse; font-size:.78rem; text-align:center; font-variant-numeric:tabular-nums; }
+.aye-editor table :is(td,th) { padding:4px; border-bottom:1px solid #e7e3ed; white-space:nowrap; }
+.aye-editor table td>span { color:var(--ac-muted); }
+.aye-editor .aye-actions { justify-content:flex-end; }
+.aye-editor [data-ye-save]:disabled { opacity:.52; cursor:default; }
+@container (max-width:600px) {
+  .ac-calendar .aye-editor { margin:0 8px 8px; padding:10px; }
+  .aye-editor .aye-controls { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .aye-editor .aye-record select { max-width:100%; }
+  .aye-editor .aye-field input { max-width:100%; }
+  .aye-editor .aye-modes label { font-size:.78rem; padding:6px; }
+}

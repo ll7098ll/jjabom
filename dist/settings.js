@@ -108,8 +108,25 @@
             <label class="tts-assign-field"><span>주당 시수</span><input type="number" data-field="hours" min="1" max="40" step="1" value="${escape(req.hours)}" aria-label="주당 시수"></label>
             <label class="tts-assign-field"><span>특별실</span><select data-field="roomId" aria-label="수업 장소">${roomOptions(req.roomId)}</select></label>
             <button type="button" class="tts-icon-btn tts-remove-row" data-do="remove-row" aria-label="수업 배정 삭제">${icon('trash')}</button>
+            <label class="tts-pair"><input type="checkbox" data-field="consecutive" ${req.consecutive ? 'checked' : ''}>2차시씩 연속 편성</label>
           </div>`).join('')}` : `<p class="tts-empty">${message}</p>`}
-        <button type="button" class="tts-inline-add" data-do="add-row" ${ready ? '' : 'disabled'}>${icon('plus')}수업 배정 추가</button></section>`;
+        <button type="button" class="tts-inline-add" data-do="add-row" ${ready ? '' : 'disabled'}>${icon('plus')}수업 배정 추가</button>
+        ${draft.integration && ready ? `<fieldset class="tts-bulk"><legend>학년 전체 반에 배정</legend>
+          <label>학년<select data-bulk-grade>${gradeOptions(globalThis.TimetableEngine.gradeOf(draft.classes[0]))}</select></label>
+          <label>${label}<select data-bulk-choice>${options(choices, choices[0].id)}</select></label>
+          <label>반마다 주당 시수<input data-bulk-hours type="number" value="1" min="1" max="40"></label>
+          <label>특별실<select data-bulk-room>${roomOptions('')}</select></label>
+          <label class="tts-pair"><input type="checkbox" data-bulk-pair>2차시씩 연속</label>
+          <button type="button" class="tts-btn" data-do="bulk-add">미배정 반에 추가</button></fieldset>` : ''}</section>`;
+    }
+
+    function subjectMapping(item) {
+      if (!draft.integration) return '';
+      const courses = new Map();
+      for (const grade of grades) for (const subject of AcademicCurriculum.get(grade,draft.integration.year).subjects) courses.set(subject.id,subject);
+      const selected = item.academicSubjectId ?? (courses.has(item.id) ? item.id : '');
+      return `<label class="tts-field"><span>시수를 반영할 교육과정 과목</span><select data-academic-subject>
+        <option value="">미지정</option>${options([...courses.values()], selected)}</select></label>`;
     }
 
     function roomAssignments(item) {
@@ -168,6 +185,7 @@
           : `항목과 연결된 수업 배정 ${related(item).length}건${relatedVisits(item).length ? ` 및 기간 수업 ${relatedVisits(item).length}건` : ''}${section === 'subjects' ? ` 및 시간 조건 ${draft.timeRules.filter(rule => rule.subjectId === item.id).length}건` : ''}을 삭제할까요?`}</p>
           <button type="button" class="tts-btn" data-do="keep">취소</button><button type="button" class="tts-btn tts-danger" data-do="confirm-delete">삭제하기</button></div>` : ''}
         <label class="tts-field"><span>${meta.singular} 이름</span><input data-name type="text" value="${escape(item.name)}" required></label>
+        ${section === 'subjects' ? subjectMapping(item) : ''}
         ${section === 'classes' ? `<label class="tts-field tts-grade-field"><span>학년</span><select data-class-grade><option value="" ${item.grade == null ? 'selected' : ''}>${autoGradeLabel(item)}</option>${gradeOptions(item.grade)}</select></label>` : ''}
         ${section === 'subjects' ? `<fieldset class="tts-colors"><legend>과목 색상</legend>${colors.map(([value, label]) => `<button type="button" data-do="color" data-color="${value}" aria-pressed="${item.color === value}" title="${label}" aria-label="${label}">${item.color === value ? icon('check') : ''}</button>`).join('')}</fieldset>` : ''}
         ${section === 'rooms' ? roomAssignments(item) + roomBookings(item) : ''}
@@ -253,9 +271,12 @@
         <button type="button" class="tts-inline-add" data-do="rule-add" ${draft.subjects.length ? '' : 'disabled'}>${icon('plus')}시간 조건 추가</button></section>`;
     }
     function conditionSettings() {
-      return `<div class="tts-condition-body"><section class="tts-condition"><div><h3><label for="tts-periods">하루 교시 수</label></h3><p>월요일부터 금요일까지 같은 교시 수를 적용합니다.</p></div>
-        <select id="tts-periods" data-periods>${Array.from({ length: 8 }, (_, i) => `<option value="${i + 1}" ${i + 1 === draft.periods ? 'selected' : ''}>${i + 1}교시</option>`).join('')}</select></section>
-        <section class="tts-condition"><div><h3><label for="tts-spread">같은 과목 수업 분산</label></h3><p id="tts-spread-desc">한 학급의 같은 과목을 하루에 최대 한 번 배정합니다.</p></div>
+      return `<div class="tts-condition-body"><section class="tts-condition">${draft.integration ?
+        `<div><h3>학년별 배정 가능 교시</h3><p>학교 기본정보의 월~금 교시 수와 해당 학기 학년 기본시간표의 교과를 적용합니다. 정규 전담 편성은 1~8교시를 지원합니다.</p>
+          ${Object.entries(draft.integration.grades).map(([g,data])=>`<p>${escape(g)}학년 · ${data.hours.map((n,i)=>days[i]+' '+escape(n)).join(' / ')}</p>`).join('')}</div>` :
+        `<div><h3><label for="tts-periods">하루 교시 수</label></h3><p>월요일부터 금요일까지 같은 교시 수를 적용합니다.</p></div>
+        <select id="tts-periods" data-periods>${Array.from({ length: 8 }, (_, i) => `<option value="${i + 1}" ${i + 1 === draft.periods ? 'selected' : ''}>${i + 1}교시</option>`).join('')}</select>`}</section>
+        <section class="tts-condition"><div><h3><label for="tts-spread">같은 과목 수업 분산</label></h3><p id="tts-spread-desc">한 학급의 같은 과목을 하루에 최대 한 번 배정합니다. 2차시 연속 수업은 한 번으로 봅니다.</p></div>
         <label class="tts-switch"><input id="tts-spread" data-spread type="checkbox" role="switch" aria-describedby="tts-spread-desc" ${draft.spreadDays ? 'checked' : ''}><span aria-hidden="true"></span></label></section>${ruleSection()}</div>`;
     }
 
@@ -393,7 +414,8 @@
       }
       if (!Object.hasOwn(model, 'timeRules') && !result.timeRules.length) delete result.timeRules;
       if (!Object.hasOwn(model, 'rooms') && !result.rooms.length) delete result.rooms;
-      onSave(result);
+      const errorSaving = onSave(result);
+      if (typeof errorSaving === 'string') { feedback.textContent = errorSaving; return; }
       dialog.close();
     }
 
@@ -416,6 +438,8 @@
           body.querySelector('[data-class-grade] option').textContent = autoGradeLabel(item);
           syncGradeCounts();
         }
+      } else if (input.matches('[data-academic-subject]')) {
+        item.academicSubjectId = input.value;
       } else if (input.matches('[data-class-grade]')) {
         if (input.value) item.grade = Number(input.value);
         else delete item.grade;
@@ -461,7 +485,10 @@
         const req = draft.requirements.find(entry => entry.id === input.closest('[data-row]').dataset.row);
         const key = input.dataset.field;
         if (key === 'roomId') assignRoom(req, input.value);
-        else req[key] = key === 'hours' ? input.valueAsNumber : input.value;
+        else if (key === 'consecutive') {
+          if (input.checked) req.consecutive = true;
+          else delete req.consecutive;
+        } else req[key] = key === 'hours' ? input.valueAsNumber : input.value;
         const total = related(item).reduce((sum, row) => sum + (Number(row.hours) || 0), 0);
         body.querySelector('[data-total]').textContent = `주 ${total}시간`;
       } else if (input.matches('[data-periods]')) {
@@ -545,6 +572,23 @@
           render();
           body.querySelector('[data-do="color"][aria-pressed="true"]')?.focus();
           break;
+        case 'bulk-add': {
+          const grade = Number(body.querySelector('[data-bulk-grade]').value);
+          const choice = body.querySelector('[data-bulk-choice]').value;
+          const hours = body.querySelector('[data-bulk-hours]').valueAsNumber;
+          if (!Number.isInteger(hours) || hours < 1 || hours > 40) { feedback.textContent = '반마다 주당 시수를 1~40 사이로 입력하세요.'; break; }
+          const teacherId = section === 'teachers' ? item.id : choice;
+          const subjectId = section === 'subjects' ? item.id : choice;
+          const roomId = body.querySelector('[data-bulk-room]').value;
+          const paired = body.querySelector('[data-bulk-pair]').checked;
+          if (paired && hours % 2) { feedback.textContent = '2차시씩 연속 편성하려면 반마다 주당 시수를 짝수로 입력하세요.'; break; }
+          const added = draft.classes.filter(cls => globalThis.TimetableEngine.gradeOf(cls) === grade &&
+            !draft.requirements.some(req => req.classId === cls.id && req.teacherId === teacherId && req.subjectId === subjectId));
+          for (const cls of added) draft.requirements.push({ id:newId(),classId:cls.id,subjectId,teacherId,hours,...(roomId ? {roomId} : {}),...(paired ? {consecutive:true} : {}) });
+          render();
+          feedback.textContent = added.length ? grade + '학년 ' + added.length + '개 반의 배정을 추가했습니다.' : '선택한 학년에 추가할 반이 없습니다.';
+          break;
+        }
         case 'add-row': {
           const currentRows = related(item);
           const last = currentRows.at(-1);

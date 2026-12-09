@@ -22,6 +22,49 @@ function model() {
   };
 }
 
+test('학교 통합 편성은 학년 운영 교시와 고정 교과를 지키며 하루짜리 수업은 해당 날짜에만 적용한다', () => {
+  const m = model();
+  m.requirements = [req('a1','a','t1','english')];
+  m.integration = {year:2026,term:1,grades:{3:{hours:[2,0,0,0,0], week:[[{subjectId:'music'},{subjectId:'english'}],[],[],[],[]]}}};
+  m.visits = [{id:'guest',teacherId:'t2',classId:'a',role:'예술강사',title:'연극',start:'2026-04-06',end:'2026-04-06',slot:1}];
+  const result = generate(m);
+  assert.equal(result.ok, true, result.message);
+  assert.equal(result.lessons[0].slot, 1);
+  assert.equal(fitsRoomRules(m,result.lessons), true);
+  assert.equal(fitsRoomRules(m,[{...result.lessons[0],slot:0}]), false);
+  assert.equal(fitsRoomRules(m,[{...result.lessons[0],slot:8}]), false);
+});
+
+test('학교의 교사 주당 상한은 여러 반·과목의 배정을 합산하고 상한과 같은 시수를 허용한다', () => {
+  const m=model();
+  m.integration={grades:{3:{hours:[2,2,2,2,2]},4:{hours:[2,2,2,2,2]}}};
+  m.teachers[1].maxWeeklyHours=2;
+  const over=generate(m);
+  assert.equal(over.ok,false);
+  assert.match(over.message,/이교사.*배정은 3차시.*상한 2차시.*1차시/);
+  m.teachers[1].maxWeeklyHours=3;
+  assert.equal(generate(m).ok,true);
+  delete m.integration;
+  m.teachers[1].maxWeeklyHours=0;
+  assert.equal(generate(m).ok,true);
+});
+
+test('연속 편성은 같은 날 두 교시씩 배정하고 둘째 교시의 최소 배정·교사 불가·학급 교과를 검사한다', () => {
+  const m = model();
+  m.requirements = [{...req('a1','a','t1','english'),hours:4,consecutive:true}];
+  m.spreadDays = true;
+  m.integration = {grades:{3:{hours:[2,2,2,2,0],week:[]}},classes:{a:{week:[[{subjectId:'music'}],[],[],[],[]]}}};
+  m.teachers[0].blocked = [17];
+  m.timeRules = [rule('second','minimum',[9,25],2)];
+  const result = generate(m);
+  assert.equal(result.ok,true,result.message);
+  assert.deepEqual(result.lessons.map(l=>l.slot),[8,9,24,25]);
+  assert.equal(globalThis.TimetableEngine.fitsDistribution(m,result.lessons),true);
+  assert.equal(globalThis.TimetableEngine.fitsDistribution(m,result.lessons.map(l=>l.slot===9?{...l,slot:16}:l)),false);
+  m.requirements[0].hours=3;
+  assert.match(validate(m),/짝수/);
+});
+
 test('학년별 목표에서 기존 학급과 이름을 유지하고 비어 있는 작은 반 번호부터 채운다', () => {
   const existing = Object.freeze([
     { id: 'seed', grade: 3, name: '햇살반' },

@@ -1,0 +1,18 @@
+.academic .plan-dialog:has(.gh-wrap) {max-width:min(740px,95vw);max-height:91dvh;overflow:auto}
+.academic .plan-dialog .gh-wrap {display:grid;gap:11px}
+.gh-mode {display:flex;width:fit-content;border:1px solid #ddd9e9;border-radius:8px;background:#f4f2f8;padding:3px;gap:3px}
+.gh-mode button {border:0;padding:6px 13px;border-radius:5px;background:transparent;color:#625a71;font-weight:650;font-size:.84rem}
+.gh-mode button[aria-pressed="true"] {background:#fff;color:#51418f;box-shadow:0 1px 4px #30234024}
+.academic .gh-wrap label.gh-picker {display:flex;align-items:center;gap:10px}.academic .gh-wrap label.gh-picker[hidden] {display:none}
+.academic .gh-intro,.academic .gh-tools p,.academic .gh-period {margin:0}
+.gh-table {width:100%;border-collapse:collapse;font-size:.85rem;table-layout:fixed}
+.gh-table th,.gh-table td {padding:5px 3px;border-bottom:1px solid #ebe8f0;text-align:center}
+.gh-table thead th {background:#f4f2f8;color:#575061;font-weight:650;padding:8px 2px}
+.gh-table thead small {display:block;font-size:.72rem;font-weight:500}
+.gh-table .gh-fill {width:5.3rem}
+.academic .gh-table .gh-fill select {width:100%;max-width:5rem;min-height:31px;padding:3px;font-size:.8rem}
+.gh-table tbody th {color:#514868}.gh-total {font-variant-numeric:tabular-nums;color:#51418f;font-weight:700}
+.academic .gh-table input[type="number"] {text-align:center;width:100%;max-width:60px;padding:4px 1px;min-height:31px;color:#3b315b;font-weight:650}
+.gh-table input::placeholder {color:#777383;font-weight:400}.gh-tools {display:flex;justify-content:space-between;gap:8px;align-items:center;flex-wrap:wrap}.gh-preview {border-radius:9px;background:#f6f5fa;padding:12px}.gh-preview h3 {margin:0 0 4px}
+.gh-impact {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:8px}.gh-impact>div {display:flex;gap:4px;align-items:baseline;flex-wrap:wrap;font-size:.8rem}.gh-impact span {color:#625a71}.gh-impact strong {font-variant-numeric:tabular-nums}.gh-impact small {color:#625a71}.gh-week-count {color:#655886;font-size:.75rem;font-weight:500}
+@media(max-width:540px){.academic .plan-dialog:has(.gh-wrap){padding:13px}.gh-impact{grid-template-columns:repeat(2,minmax(0,1fr))}.gh-table td,.gh-table th{padding:4px 1px}.gh-table input::-webkit-inner-spin-button{display:none}}

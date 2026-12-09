@@ -28,6 +28,43 @@ def export_hwpx(view):
 
 
 class HwpxTimetableTest(unittest.TestCase):
+    def test_calendar_day_cells_get_writing_space_without_stretching_headers(self):
+        headers = ["월", "화", "수", "목", "금", "토", "일"]
+        month = {"title": "8월 학사일정", "headers": headers, "rowHeight": 6500,
+                 "rows": [["수업일"] * 7 for _ in range(6)]}
+        with export_hwpx(month) as archive:
+            section = ET.fromstring(archive.read("Contents/section0.xml"))
+            rows = section.findall(".//hp:tbl/hp:tr", HP)
+            self.assertEqual({int(s.get("height")) for s in rows[0].findall("hp:tc/hp:cellSz", HP)}, {2400})
+            for row in rows[1:]:
+                self.assertEqual({int(s.get("height")) for s in row.findall("hp:tc/hp:cellSz", HP)}, {6500})
+
+    def test_long_academic_sheet_repeats_headers_and_fits_all_nine_columns(self):
+        headers = ["주차", "기간", *[f"{grade}학년" for grade in range(1, 7)], "주요 일정"]
+        note = "지역연계 수업\n교통안전 교육"
+        table = {"title": "학년별 주간 운영 시수", "headers": headers,
+                 "widths": [8, 17, 10, 10, 10, 10, 10, 10, 38],
+                 "rows": [[week, "3.1~3.7", 20, 22, 25, 26, 30, 30, note] for week in range(1, 54)]}
+        with export_hwpx({"title": table["title"], "tables": [table]}) as archive:
+            section = ET.fromstring(archive.read("Contents/section0.xml"))
+            page = section.find(".//hp:pagePr", HP)
+            margin = page.find("hp:margin", HP)
+            available = int(page.get("height")) - int(margin.get("left")) - int(margin.get("right"))
+            self.assertEqual(page.get("landscape"), "NARROWLY")
+            grid = section.find(".//hp:tbl", HP)
+            self.assertEqual(grid.get("pageBreak"), "CELL")
+            self.assertEqual(grid.get("repeatHeader"), "1")
+            width = int(grid.find("hp:sz", HP).get("width"))
+            self.assertLessEqual(width, available)
+            rows = grid.findall("hp:tr", HP)
+            self.assertEqual(len(rows), 54)
+            for index, row in enumerate(rows):
+                cells = row.findall("hp:tc", HP)
+                self.assertEqual(len(cells), len(headers))
+                self.assertTrue(all(cell.get("header") == str(int(index == 0)) for cell in cells))
+                self.assertEqual(sum(int(cell.find("hp:cellSz", HP).get("width")) for cell in cells), width)
+            self.assertIsNotNone(rows[1].find(".//hp:lineBreak", HP))
+
     def test_collection_keeps_order_and_starts_each_timetable_on_a_new_page(self):
         days = ["월요일", "화요일", "수요일", "목요일", "금요일"]
         lesson = {"subject": "영어 & 표현", "teacher": "김서연", "className": "3학년 1반"}

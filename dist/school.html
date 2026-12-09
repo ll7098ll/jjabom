@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#f6f4fa"><title>학교 기본정보 | 시간표 공방</title>
+  <link rel="icon" href="mark.svg" type="image/svg+xml"><link rel="stylesheet" href="school.css">
+  <script defer src="academic-engine.js"></script><script defer src="academic-grades.js"></script>
+  <script defer src="academic-holidays.js"></script><script defer src="visits.js"></script><script defer src="engine.js"></script>
+  <script defer src="school-workspace.js"></script><script defer src="school.js"></script>
+</head>
+<body>
+  <a class="skip" href="#main">본문으로 이동</a>
+  <header><div class="bar"><a class="brand" href="index.html"><img src="mark.svg" width="34" height="34" alt="">시간표 공방</a>
+    <nav aria-label="학교 편성 메뉴"><a href="school.html" aria-current="page">학교 기본정보</a><a href="academic.html" data-go="academic">학사일정·시수</a><a href="generator.html" data-go="generator">전담시간표</a></nav>
+  </div></header>
+  <main id="main">
+    <div class="heading"><div><h1>학교 기본정보</h1><p>학급과 요일별 교시 수를 정하면 학사일정과 전담시간표에 함께 적용됩니다.</p></div>
+      <label class="year">학년도<select id="year"></select></label></div>
+    <form id="school-form">
+      <section class="panel">
+        <label for="school-name" class="section-label">학교명</label>
+        <input id="school-name" class="name" required maxlength="80" placeholder="학교 이름 입력" autocomplete="organization">
+        <div class="table-title"><div><h2>학년별 학급과 수업 시수</h2><p>요일별 마지막 교시를 입력하세요. 주당 시수는 자동으로 합산됩니다.</p></div>
+          <span id="class-total"></span></div>
+        <div class="table-scroll"><table><thead><tr><th scope="col">학년</th><th scope="col">학급 수</th><th scope="col">월</th><th scope="col">화</th><th scope="col">수</th><th scope="col">목</th><th scope="col">금</th><th scope="col">주당 시수</th></tr></thead><tbody id="rows"></tbody></table></div>
+      </section>
+      <section class="panel"><h2>전담교사와 특별실</h2><p>이름을 먼저 등록하고, 담당 수업과 사용 가능 시간은 전담시간표에서 정할 수 있습니다.</p>
+        <div class="resources"><div><h3>전담교사·강사</h3><div id="teachers"></div><button class="add" type="button" data-add="teachers">＋ 교사 추가</button></div>
+          <div><h3>특별실</h3><div id="rooms"></div><button class="add" type="button" data-add="rooms">＋ 특별실 추가</button></div></div>
+      </section>
+      <div class="actions"><span id="save-state" role="status"></span>
+        <button class="secondary" type="submit" value="save">저장</button>
+        <button class="primary" type="submit" value="academic">저장하고 학사일정 열기 <span aria-hidden="true">→</span></button></div>
+      <p class="error" id="error" role="alert"></p>
+    </form>
+    <details class="panel tools"><summary>기존 자료 가져오기와 백업</summary>
+      <div><button id="previous" type="button">전년도 기본정보 복사</button><button id="legacy" type="button">기존 전담표 연결</button>
+      <button id="backup" type="button">학년도 백업 저장</button><button id="restore" type="button">백업 불러오기</button>
+      <input type="file" id="backup-file" accept=".json,application/json" hidden></div>
+      <p id="legacy-source" hidden><a href="generator.html?legacy=1">연결 전 기존 전담표 열기</a></p></details>
+    <dialog id="review"><form method="dialog"><h2 id="review-title"></h2><div id="review-body"></div>
+      <div class="dialog-actions"><button value="cancel">취소</button><button id="review-apply" class="primary" value="apply">적용</button></div></form></dialog>
+  </main>
+</body></html>

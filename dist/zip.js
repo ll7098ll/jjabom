@@ -27,7 +27,7 @@
     let offset = 0, centralSize = 0;
     for (const [path, value] of files) {
       const name = encode.encode(path);
-      const data = encode.encode(value);
+      const data = value instanceof Uint8Array ? value : encode.encode(value);
       const checksum = crc32(data);
       const local = record(30, 0x04034B50);
       local.word(4, 20); local.word(6, 0x0800); local.word(12, 0x21);

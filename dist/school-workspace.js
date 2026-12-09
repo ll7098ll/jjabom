@@ -1,0 +1,367 @@
+/* Shared school-year records for the academic planner and specialist timetable. */
+(function () {
+  'use strict';
+  const grades = [1, 2, 3, 4, 5, 6];
+  const catalog = ['classes', 'teachers', 'rooms'];
+  const profileKey = year => 'sigan.school.v1.' + year;
+  const planKey = year => 'sigan.academic.v2.' + year;
+  const oldPlanKey = year => 'sigan.academic.v1.' + year;
+  const tableKey = (year, term) => 'sigan.school.timetable.v1.' + year + '.' + term;
+  const activeKey = 'sigan.school.activeYear';
+  const copy = value => JSON.parse(JSON.stringify(value));
+  function get(key) {
+    try {
+      const raw = localStorage.getItem(key);
+      return raw === null ? null : JSON.parse(raw);
+    } catch { return null; }
+  }
+  function validYear(year) { return Number.isInteger(year) && year >= 2026 && year <= 2100; }
+  function yearFromLocation() {
+    const requested = Number(new URLSearchParams(globalThis.location?.search || '').get('year'));
+    if (validYear(requested)) return requested;
+    try {
+      const active = get(activeKey);
+      if (validYear(active)) return active;
+      const academicYear = get('sigan.academic.view')?.year;
+      if (validYear(academicYear)) return academicYear;
+    } catch { /* A date is also available without browser storage. */ }
+    const now = new Date(), month = now.getMonth() + 1;
+    return Math.max(2026, now.getFullYear() + (month >= 11 ? 1 : month <= 2 ? -1 : 0));
+  }
+  function read(year) { return get(profileKey(year)); }
+  function selectYear(year) {
+    if (read(year)) try { commit([[activeKey, year]]); } catch { /* Reading an existing school year can continue. */ }
+  }
+  function loadTimetable(year, term = 1) { return get(tableKey(year, term)); }
+  function rawPlan(year) { return get(planKey(year)) || get(oldPlanKey(year)); }
+  function newPlan(year) {
+    return { ...AcademicEngine.createYear(year), events: AcademicHolidays.forYear(year) };
+  }
+  function academicPlan(year, profile) {
+    const raw = rawPlan(year) || newPlan(year);
+    if (!profile) return AcademicGrades.prepare(raw);
+    const plan = AcademicGrades.prepare({ ...raw, schoolClasses: profile.classes });
+    plan.gradeHours = { ...plan.gradeHours, base: plan.gradeHours?.base || copy(profile.gradeHours) };
+    plan.teachers = [...profile.teachers, ...(plan.teachers || []).filter(t =>
+      !profile.teachers.some(row => row.id === t.id) && planUsesTeacher(plan, t.id))];
+    return plan;
+  }
+  function readPlan(year) { return academicPlan(year, read(year)); }
+  // All keys are serialized before the first write. Restore only successfully written keys on a quota failure.
+  function commit(entries) {
+    const writes = entries.map(([key, value]) => ({ key, old: localStorage.getItem(key), next: JSON.stringify(value) }))
+      .filter(item => item.old !== item.next);
+    const applied = [];
+    try {
+      for (const item of writes) {
+        localStorage.setItem(item.key, item.next);
+        applied.push(item);
+      }
+    } catch (error) {
+      for (const item of applied.reverse()) {
+        if (item.old === null) localStorage.removeItem(item.key);
+        else localStorage.setItem(item.key, item.old);
+      }
+      throw error;
+    }
+  }
+  function validHours(hours) {
+    return grades.every(grade => Array.isArray(hours?.[grade]) && hours[grade].length === 5 &&
+      hours[grade].every(n => Number.isInteger(n) && n >= 0 && n <= 10));
+  }
+  function validateProfile(profile) {
+    if (!validYear(profile?.year) || !profile.schoolName?.trim() || !validHours(profile.gradeHours))
+      throw new Error('학교명, 학년도와 월~금의 교시 수를 확인하세요.');
+    for (const type of catalog) {
+      const rows = profile[type];
+      if (!Array.isArray(rows) || rows.some(row => !row || typeof row.id !== 'string' || !row.id ||
+        typeof row.name !== 'string' || !row.name.trim() || (type === 'classes' && !grades.includes(row.grade))) ||
+        new Set(rows.map(row => row.id)).size !== rows.length)
+        throw new Error('학급·교사·특별실의 이름과 학년을 확인하세요.');
+    }
+    if (profile.teachers.some(t => t.maxWeeklyHours != null &&
+        (!Number.isInteger(t.maxWeeklyHours) || t.maxWeeklyHours < 0 || t.maxWeeklyHours > 40)))
+      throw new Error('전담교사의 주당 상한은 0~40차시로 입력하거나 비워 두세요.');
+  }
+  function defaultProfile(year) {
+    const raw = rawPlan(year) || {};
+    const gradeHours = Object.fromEntries(grades.map(grade => {
+      const row = (raw.grades || raw.classes || []).find(c => Number(c.grade) === grade);
+      const week = (row && AcademicEngine.effectiveVersion(row, year + '-03-01')?.week) || AcademicEngine.makeWeek(grade);
+      return [grade, week.map((day, i) => raw.gradeHours?.base?.[grade]?.[i] ?? day.length)];
+    }));
+    const old = get(oldPlanKey(year)) || raw;
+    const classes = (old.classes || []).filter(c => grades.includes(Number(c.grade))).map(c => ({ id: c.id, name: c.name, grade: Number(c.grade) }));
+    return { year, schoolName: '', classes, teachers: (raw.teachers || []).map(t => identity('teachers', t)), rooms: [], gradeHours };
+  }
+  function storedPlan(plan) {
+    const result = { ...plan };
+    delete result.schoolClasses;
+    return result;
+  }
+  function savePlan(year, plan) {
+    if (plan.year !== year || !Array.isArray(plan.events)) throw new Error('저장할 학년도를 확인하세요.');
+    const profile = read(year);
+    const entries = [[planKey(year), storedPlan(plan)]];
+    if (profile) {
+      const hours = Object.fromEntries(plan.grades.map(row => {
+        const week = AcademicEngine.effectiveVersion(row, year + '-03-01')?.week || AcademicEngine.makeWeek(row.grade);
+        return [row.grade, week.map((day, i) => plan.gradeHours?.base?.[row.grade]?.[i] ?? day.length)];
+      }));
+      if (JSON.stringify(profile.gradeHours) !== JSON.stringify(hours))
+        entries.push([profileKey(year), { ...profile, gradeHours: hours, revision: (profile.revision || 0) + 1 }]);
+    }
+    commit(entries);
+    return true;
+  }
+  function identity(type, item) {
+    const row = { id: item.id, name: item.name };
+    if (type === 'classes') row.grade = item.grade || TimetableEngine.gradeOf(item);
+    if (type === 'teachers' && item.maxWeeklyHours != null) row.maxWeeklyHours = item.maxWeeklyHours;
+    return row;
+  }
+  function linkedClass(plan, id) {
+    return Boolean(plan.classPlans?.[id] || plan.events?.some(event => event.scope === 'class' && event.target === id));
+  }
+  function planUsesTeacher(plan, id) {
+    const matches = cell => cell?.teacherId === id;
+    return plan.events?.some(event => matches(event) || Object.values(event.assignments || {}).some(matches)) ||
+      [...(plan.grades || []), ...Object.values(plan.classPlans || {})].some(row =>
+        row.versions?.some(version => version.week.some(day => day.some(matches))));
+  }
+  function usesResource(model, type, id) {
+    if (!model) return false;
+    const resource = model[type]?.find(row => row.id === id);
+    if (resource?.blocked?.length || resource?.bookings?.length) return true;
+    const field = { classes: 'classId', teachers: 'teacherId', rooms: 'roomId' }[type];
+    if ([...(model.requirements || []), ...(model.visits || [])].some(row => row[field] === id)) return true;
+    if (type === 'classes' && (model.classBlocked?.[id]?.length ||
+      model.rooms?.some(room => room.bookings?.some(b => b.classId === id)))) return true;
+    return (model.rotations || []).some(row => row[field] === id || (type === 'classes' && row.targets?.some(t => t.classId === id)));
+  }
+  function checkRemoved(year, old, next, terms) {
+    if (!old) return;
+    const plan = rawPlan(year) || {};
+    for (const type of catalog) {
+      for (const row of old[type]) {
+        if (next[type].some(other => other.id === row.id)) continue;
+        if ((type === 'classes' && linkedClass(plan, row.id)) || (type === 'teachers' && planUsesTeacher(plan, row.id)) ||
+          terms.some(term => usesResource(term?.model, type, row.id) || usesResource(term?.confirmed?.model, type, row.id)))
+          throw new Error(row.name + '에 연결된 수업이나 일정이 있습니다. 해당 배정을 먼저 변경하세요.');
+      }
+    }
+  }
+  function saveProfile(profile, expectedRevision = null) {
+    validateProfile(profile);
+    const old = read(profile.year);
+    if (expectedRevision !== null && (old?.revision || 0) !== expectedRevision)
+      throw new Error('다른 화면에서 학교 정보가 변경되었습니다. 새로고침한 뒤 다시 저장하세요.');
+    if (old && old.schoolName === profile.schoolName && [...catalog,'gradeHours'].every(key => JSON.stringify(old[key]) === JSON.stringify(profile[key]))) {
+      commit([[activeKey, profile.year]]);
+      return old;
+    }
+    checkRemoved(profile.year, old, profile, [loadTimetable(profile.year, 1), loadTimetable(profile.year, 2)]);
+    const next = { ...profile, revision: (old?.revision || 0) + 1 };
+    const plan = academicPlan(profile.year, next);
+    if (!old || JSON.stringify(old.gradeHours) !== JSON.stringify(next.gradeHours)) plan.gradeHours.base = copy(next.gradeHours);
+    if (!old) {
+      const earlier = get(oldPlanKey(next.year));
+      const ids = new Set(next.classes.map(row => row.id));
+      const previousEvents = new Set(plan.events.map(e => e.id));
+      for (const row of earlier?.classes || []) if (ids.has(row.id) && row.versions?.length)
+        (plan.classPlans ||= {})[row.id] ??= copy(row);
+      for (const event of earlier?.events || []) if (event.scope === 'class' && ids.has(event.target) && !previousEvents.has(event.id))
+        plan.events.push(copy(event));
+    }
+    commit([[profileKey(next.year), next], [planKey(next.year), storedPlan(plan)], [activeKey, next.year]]);
+    return next;
+  }
+  function syncModel(year, model, term = 1) {
+    const profile = read(year);
+    if (!profile) return model;
+    const plan = academicPlan(year, profile);
+    const current = model ? copy(model) : {
+      subjects: [{ id: 'english', name: '영어', color: 'mint' }, { id: 'science', name: '과학', color: 'blue' },
+        { id: 'music', name: '음악', color: 'purple' }, { id: 'pe', name: '체육', color: 'amber' }],
+      requirements: [], spreadDays: true, classBlocked: {}, visits: []
+    };
+    for (const type of catalog) {
+      const existing = new Map((current[type] || []).map(item => [item.id, item]));
+      current[type] = profile[type].map(item => {
+        const merged = { ...existing.get(item.id), ...item };
+        if (type === 'teachers' && item.maxWeeklyHours == null) delete merged.maxWeeklyHours;
+        return merged;
+      });
+    }
+    const from = term === 2 ? plan.secondTerm : year + '-03-01';
+    current.integration = { year, term, revision: profile.revision, grades: {} };
+    for (const row of plan.grades) {
+      const week = AcademicEngine.effectiveVersion(row, from)?.week || AcademicEngine.makeWeek(row.grade);
+      current.integration.grades[row.grade] = { hours: week.map((day,i) => plan.gradeHours.base?.[row.grade]?.[i] ?? day.length), week };
+    }
+    current.integration.classes = {};
+    for (const cls of profile.classes) if (plan.classPlans?.[cls.id]) {
+      const versions = AcademicEngine.classVersions(plan, cls);
+      const week = AcademicEngine.effectiveVersion({ versions }, from)?.week;
+      if (week) current.integration.classes[cls.id] = { week };
+    }
+    current.periods = Math.max(1, Math.min(8, Math.max(...Object.values(current.integration.grades).flatMap(g => g.hours))));
+    return current;
+  }
+  function saveTimetable(year, payload, term = 1) {
+    const old = read(year);
+    if (!old || ![1, 2].includes(term) || !payload?.model) throw new Error('학교 기본정보와 학기를 확인하세요.');
+    const model = payload.model, next = { ...old };
+    for (const type of catalog) next[type] = (model[type] || []).map(item => identity(type, item));
+    validateProfile(next);
+    const changed = catalog.some(type => JSON.stringify(old[type]) !== JSON.stringify(next[type]));
+    if (model.integration?.revision != null && model.integration.revision !== old.revision)
+      throw new Error('학교 기본정보가 변경되었습니다. 새로고침한 뒤 다시 편성하세요.');
+    checkRemoved(year, old, next, [payload, loadTimetable(year, term === 1 ? 2 : 1)]);
+    const entries = [];
+    if (changed) {
+      next.revision = (old.revision || 0) + 1;
+      entries.push([profileKey(year), next]);
+    }
+    const saved = { ...payload, model: { ...model, integration: { ...model.integration, revision: next.revision } } };
+    entries.push([tableKey(year, term), saved]);
+    commit(entries);
+    if (model.integration) model.integration.revision = next.revision;
+    return saved;
+  }
+  function legacyTimetable() { return get('sigan.timetable.v1'); }
+  function normalizedName(name) { return String(name).normalize('NFKC').replace(/\s/g, ''); }
+  function className(row) {
+    const name = normalizedName(row.name);
+    const match = /^(\d)(?:학년|-)(\d+)반?$/.exec(name);
+    return match ? match[1] + '-' + Number(match[2]) : String(row.grade || '') + '/' + name;
+  }
+  // Preserve legacy timetable IDs, including references in rooms, rules, visits and results.
+  function migration(year, profile) {
+    const legacy = legacyTimetable();
+    if (!legacy?.model) throw new Error('이 브라우저에 이전 전담시간표가 없습니다.');
+    if (read(year)?.legacyImported || loadTimetable(year, 1)) throw new Error('이미 연결한 학년도입니다. 기존 편성 자료를 확인하세요.');
+    const next = copy(profile), model = copy(legacy.model);
+    const oldAcademic = get(oldPlanKey(year));
+    const academic = rawPlan(year);
+    const classPlans = { ...(academic?.classPlans || {}) }, events = [...(academic?.events || [])];
+    const aliases = new Map(), teacherAliases = new Map();
+    for (const type of catalog) {
+      const legacyRows = (model[type] || []).map(item => identity(type, item));
+      const merged = [...legacyRows];
+      const normalized = row => type === 'classes' ? className(row) : normalizedName(row.name);
+      for (const item of next[type]) {
+        const candidates = legacyRows.filter(row => normalized(row) === normalized(item));
+        const sameId = legacyRows.find(row => row.id === item.id);
+        const uniqueInProfile = next[type].filter(row => normalized(row) === normalized(item)).length === 1;
+        const match = sameId || (uniqueInProfile && candidates.length === 1 ? candidates[0] : null);
+        if (!match) merged.push(item);
+        else if (type === 'classes') {
+          aliases.set(item.id, match.id);
+          if (!match.grade) match.grade = item.grade;
+        } else if (type === 'teachers') {
+          teacherAliases.set(item.id, match.id);
+          if (item.maxWeeklyHours != null) match.maxWeeklyHours = item.maxWeeklyHours;
+        }
+      }
+      next[type] = merged;
+    }
+    for (const row of next.classes) if (!grades.includes(row.grade))
+      throw new Error(row.name + '의 학년을 기존 전담표의 학급 관리에서 지정하세요.');
+    for (const old of oldAcademic?.classes || []) {
+      const matched = next.classes.find(row => row.id === old.id || className(row) === className(old));
+      if (!matched) continue;
+      aliases.set(old.id, matched.id);
+      if (old.versions?.length) classPlans[matched.id] ??= { ...old, id: matched.id };
+    }
+    for (const [oldId, newId] of aliases) if (oldId !== newId && classPlans[oldId]) {
+      classPlans[newId] ??= { ...classPlans[oldId], id: newId };
+      delete classPlans[oldId];
+    }
+    const eventIds = new Set(events.map(event => event.id));
+    for (const event of oldAcademic?.events || []) {
+      if (event.scope === 'class' && aliases.has(event.target) && !eventIds.has(event.id)) events.push(event);
+    }
+    return { next, legacy, classPlans, teacherAliases, events: events.map(e => e.scope === 'class' && aliases.has(e.target) ? { ...e, target: aliases.get(e.target) } : e) };
+  }
+  function remapTeachers(plan, aliases) {
+    const remap = cell => { if (cell && aliases.has(cell.teacherId)) cell.teacherId = aliases.get(cell.teacherId); };
+    for (const row of [...plan.grades, ...Object.values(plan.classPlans || {})])
+      for (const version of row.versions || []) for (const day of version.week) for (const cell of day) remap(cell);
+    for (const event of plan.events) {
+      remap(event);
+      for (const cell of Object.values(event.assignments || {})) remap(cell);
+    }
+    plan.teachers = plan.teachers.filter(row => !aliases.has(row.id) || aliases.get(row.id) === row.id);
+  }
+  function importLegacy(year, profile, expectedRevision) {
+    const old = read(year);
+    if ((old?.revision || 0) !== expectedRevision) throw new Error('학교 기본정보가 바뀌었습니다. 다시 확인하세요.');
+    const { next, legacy, classPlans, events, teacherAliases } = migration(year, profile);
+    validateProfile(next);
+    next.legacyImported = true;
+    next.revision = (old?.revision || 0) + 1;
+    const plan = academicPlan(year, next);
+    plan.gradeHours.base = copy(next.gradeHours);
+    plan.classPlans = classPlans;
+    if (rawPlan(year)) plan.events = events;
+    remapTeachers(plan, teacherAliases);
+    const payload = { ...legacy, confirmed: null };
+    commit([[profileKey(year), next], [planKey(year), storedPlan(plan)], [tableKey(year, 1), payload], [activeKey, year]]);
+    return next;
+  }
+  function bandKeys(year) {
+    return [1, 3, 5].flatMap(lower => [year - 1, year].map(first => 'sigan.academic.band.v1.' + first + '.' + lower));
+  }
+  function backup(year) {
+    if (!read(year)) throw new Error('학교 기본정보를 먼저 저장하세요.');
+    return { format: 'sigan.school.backup.v1', year, profile: read(year), plan: rawPlan(year),
+      terms: [loadTimetable(year, 1), loadTimetable(year, 2)], bands: Object.fromEntries(bandKeys(year).map(k => [k, get(k)])) };
+  }
+  function validateBackupPlan(plan) {
+    const { start, end } = AcademicEngine.bounds(plan.year);
+    const inYear = date => AcademicEngine.isDate(date) && date >= start && date <= end;
+    const validRow = row => row && grades.includes(row.grade) && Array.isArray(row.versions) && row.versions.length &&
+      row.versions.every(v => v && inYear(v.from) && Array.isArray(v.week) && v.week.length === 5 &&
+        v.week.every(day => Array.isArray(day) && day.length <= 10 && day.every(cell => cell === null ||
+          (typeof cell === 'object' && typeof cell.subjectId === 'string'))));
+    if (!inYear(plan.secondTerm) || !Array.isArray(plan.grades) || plan.grades.length !== 6 ||
+        !plan.grades.every(validRow) || new Set(plan.grades.map(row => row.grade)).size !== 6 ||
+        !Object.values(plan.classPlans || {}).every(row => row && grades.includes(row.grade) &&
+          (row.versions ? validRow(row) : Boolean(row.termSwaps)) &&
+          (!row.termSwaps || AcademicEngine.validClassSwaps(row.termSwaps))) ||
+        !plan.events.every(event => event && typeof event.id === 'string' && typeof event.title === 'string' && inYear(event.start) &&
+          (!event.end || (inYear(event.end) && event.end >= event.start)) && ['school','class','grades','grade'].includes(event.scope) &&
+          ['note','closed','open','weekday','length','replace'].includes(event.type)))
+      throw new Error('백업 파일의 학사일정과 기본시간표 형식을 확인하세요.');
+  }
+  function validateSnapshot(snapshot) {
+    if (!snapshot?.model || !['classes','teachers','subjects','requirements'].every(key => Array.isArray(snapshot.model[key])) ||
+        TimetableEngine.validate(snapshot.model) || (snapshot.result != null && (typeof snapshot.result.ok !== 'boolean' ||
+        (snapshot.result.ok && (!Array.isArray(snapshot.result.lessons) || snapshot.result.lessons.some(lesson =>
+          !lesson || typeof lesson.classId !== 'string' || typeof lesson.teacherId !== 'string' || !Number.isInteger(lesson.slot) ||
+          lesson.slot < 0 || lesson.slot >= 40))))))
+      throw new Error('백업 파일의 전담 편성 자료를 확인하세요.');
+  }
+  function restore(data) {
+    if (data?.format !== 'sigan.school.backup.v1' || data.year !== data.profile?.year ||
+      data.plan?.year !== data.year || !Array.isArray(data.plan.events) || !Array.isArray(data.terms) || data.terms.length !== 2 ||
+      data.terms.some(t => t !== null && (!t?.model || !Array.isArray(t.model.requirements))))
+      throw new Error('시간표 공방의 학년도 백업 파일을 선택하세요.');
+    validateProfile(data.profile);
+    validateBackupPlan(data.plan);
+    for (const term of data.terms) if (term) {
+      validateSnapshot(term);
+      if (term.confirmed) validateSnapshot(term.confirmed);
+    }
+    const year = data.year;
+    const next = { ...data.profile, revision: (read(year)?.revision || 0) + 1 };
+    commit([[profileKey(year), next], [planKey(year), data.plan], ...data.terms.map((t, i) => [tableKey(year, i + 1), t]),
+      ...bandKeys(year).map(k => [k, data.bands?.[k] ?? null]), [activeKey, year]]);
+    return next;
+  }
+  const api = { grades, yearFromLocation, selectYear, read, defaultProfile, saveProfile, readPlan, savePlan, syncModel, loadTimetable,
+    saveTimetable, legacyTimetable, migration, importLegacy, backup, restore };
+  globalThis.SchoolWorkspace = api;
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+})();

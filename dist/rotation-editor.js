@@ -4,7 +4,7 @@
   const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   const uid=()=>globalThis.crypto?.randomUUID?.() || 'rot-'+Date.now().toString(36)+Math.random().toString(36).slice(2);
   const options=items=>items.map(x=>'<option value="'+esc(x.id)+'">'+esc(x.name)+'</option>').join('');
-  function open(model, lessons, onSave, {date}={}) {
+  function open(model, lessons, onSave, {date,schoolPlan}={}) {
     const groups=model.rotations || [], dialog=document.createElement('dialog');
     const byClass=new Map(model.classes.map(c=>[c.id,c.name]));
     const grades=[...new Set(model.classes.map(c=>globalThis.TimetableEngine.gradeOf(c)))].filter(Boolean).sort((a,b)=>a-b);
@@ -30,6 +30,7 @@
         <label>순환 계획<select id="rot-group"><option value="">새 순환 계획</option>${options(groups.map(g=>({id:g.id,name:g.title+' · '+(model.teachers.find(t=>t.id===g.teacherId)?.name||'')})))}</select></label>
         ${previous?'<div class="rot-saved">저장된 수업 '+lessonCount+'건 · 다시 배정해 저장하면 이 계획의 개별 수정도 새 배정으로 바뀝니다. <button type="button" id="rot-delete">계획 삭제</button></div>':''}
         <div class="ve-fields"><label>수업명<input id="rot-title" value="${esc(config.title)}" placeholder="예: 연극 수업"></label>
+        ${schoolPlan ? `<label>시수를 반영할 교과<select id="rot-subject"><option value="">미지정</option>${options([...new Map(grades.flatMap(grade=>AcademicCurriculum.get(grade,schoolPlan.year).subjects.map(subject=>[subject.id,subject]))).values()])}</select></label>` : ''}
         <label>담당 역할<select id="rot-role">${['예술강사','보건','영양','사서','상담','기타'].map(r=>'<option>'+r+'</option>').join('')}</select></label>
         <label>담당 교사·강사<select id="rot-teacher"><option value="">새 담당자 등록</option>${options(model.teachers)}</select></label>
         <label id="rot-name-wrap">새 담당자 이름<input id="rot-name"></label>
@@ -44,6 +45,7 @@
         <div class="rot-bulk"><label>추가 날짜<input type="date" id="rot-extra-date"></label><label>교시<select id="rot-period">${Array.from({length:model.periods},(_,p)=>'<option value="'+p+'">'+(p+1)+'교시</option>').join('')}</select></label><button type="button" id="rot-add-extra">날짜별 교시 추가</button></div><div class="rot-chips" id="rot-extras"></div>
         <div class="rot-bulk"><label>제외 날짜<input type="date" id="rot-omit-date"></label><button type="button" id="rot-add-omit">제외일 추가</button></div><div class="rot-chips" id="rot-omits"></div></fieldset><div id="rot-result" aria-live="polite"></div>`;
       el('group').value=previous?.id||''; el('role').value=config.role; el('room').value=config.roomId||''; el('teacher').value=config.teacherId; el('name-wrap').hidden=!!config.teacherId;
+      if (schoolPlan) el('subject').value = config.academicSubjectId || '';
       listDates(); el('feedback').textContent=''; el('save').disabled=true;
     }
     function invalidate() { pending=true; preview=null; el('save').disabled=true; el('result').replaceChildren(); el('feedback').textContent=''; }
@@ -55,7 +57,14 @@
       const teachers=teacherId===newTeacher?[...model.teachers,{id:newTeacher,name,blocked:[]}]:model.teachers;
       Object.assign(config,{title,teacherId,role:el('role').value,roomId:el('room').value,start:el('start').value,end:el('end').value,
         slots:selected('slot').map(n=>Number(n.value)), targets:selected('cls').map(n=>({classId:n.value,hours:n.parentElement.parentElement.querySelector('[data-hours]').valueAsNumber}))});
-      const result=globalThis.TimetableRotation.plan({...model,teachers},lessons,config);
+      if (schoolPlan) {
+        config.academicSubjectId = el('subject').value;
+        if (config.academicSubjectId && config.targets.some(t => {
+          const grade = TimetableEngine.gradeOf(model.classes.find(c=>c.id === t.classId));
+          return !AcademicCurriculum.get(grade,schoolPlan.year).subjects.some(s=>s.id===config.academicSubjectId);
+        })) { el('feedback').textContent = '대상 학년에서 편성할 수 있는 교과를 고르거나 학년별로 순환 계획을 나누세요.'; return; }
+      }
+      const result=globalThis.TimetableRotation.plan({...model,teachers},lessons,config,schoolPlan);
       if (result.error) {el('feedback').textContent=result.error;return;}
       const counts=new Map();
       for(const s of result.sessions) counts.set(s.classId,(counts.get(s.classId)||0)+1);
@@ -84,11 +93,13 @@
       if(b.hasAttribute('data-close')) {dialog.close();return;}
       if(b.id==='rot-preview') {calculate();return;}
       if(b.id==='rot-save' && preview) {
-        const visits=preview.sessions.map(s=>({id:uid(),rotationId:config.id,title:config.title,role:config.role,teacherId:config.teacherId,classId:s.classId,...(config.roomId?{roomId:config.roomId}:{}),start:s.date,end:s.date,slot:s.slot}));
+        const visits=preview.sessions.map(s=>({id:uid(),rotationId:config.id,title:config.title,role:config.role,teacherId:config.teacherId,classId:s.classId,...(config.roomId?{roomId:config.roomId}:{}),...(config.academicSubjectId?{academicSubjectId:config.academicSubjectId}:{}),start:s.date,end:s.date,slot:s.slot}));
         const draft={...model,teachers:preview.teachers,rotations:[...groups.filter(g=>g.id!==config.id),config],visits:[...(model.visits||[]).filter(v=>v.rotationId!==config.id),...visits]};
-        const issue=dates.validate(draft,lessons);
+        const issue=dates.validate(draft,schoolPlan ? undefined : lessons);
         if(issue){el('feedback').textContent=issue;return;}
-        onSave(draft,visits[0].start);dialog.close();return;
+        const error = onSave(draft,visits[0].start);
+        if (typeof error === 'string') { el('feedback').textContent = error; return; }
+        dialog.close();return;
       }
       if(b.id==='rot-delete' && previous && confirm('이 순환 계획과 연결된 수업을 모두 삭제할까요?')) {
         onSave({...model,rotations:groups.filter(g=>g.id!==previous.id),visits:(model.visits||[]).filter(v=>v.rotationId!==previous.id)},null);dialog.close();return;

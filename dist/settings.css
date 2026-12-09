@@ -189,3 +189,10 @@ body:has(.tts-dialog[open]) { overflow: hidden; }
   .tts-assign-row > button { grid-area: 1 / 3 / 3 / 4; align-self: center; }
   .tts-assign-field > span { display: block; margin-bottom: 3px; color: var(--tts-muted); font-size: .81rem; }
 }
+.tts-bulk { display:flex; flex-wrap:wrap; align-items:end; gap:8px; margin:16px 0 0; border:1px solid #dddeea; border-radius:8px; padding:10px; }
+.tts-bulk legend { font-weight:bold; }
+.tts-bulk label { display:grid; gap:4px; font-size:.85rem; }
+.tts-bulk input { width:6em; }
+.tts-assign-row .tts-pair { grid-column:1/-1; justify-self:start; }
+.tts-pair,.tts-bulk .tts-pair { display:inline-flex; gap:5px; align-items:center; color:#504e63; font-size:.8rem; }
+.tts-pair input,.tts-bulk .tts-pair input { width:auto; }

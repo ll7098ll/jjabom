@@ -1,13 +1,18 @@
 (function () {
   'use strict';
   const dates = globalThis.TimetableVisits || (typeof require === 'function' && require('./visits.js'));
-  function plan(model, lessons, config) {
+  function plan(model, lessons, config, schoolPlan) {
     const {start, end, targets, slots, extraSlots, excludedDates, teacherId, roomId} = config;
     const fail = error => ({sessions: [], missing: [], error});
     const teacher = model.teachers.find(t => t.id === teacherId);
     const room = (model.rooms || []).find(r => r.id === roomId);
     if (!teacher || (roomId && !room)) return fail('담당자와 특별실을 확인하세요.');
     if (!dates.shiftDate(start, 0) || !dates.shiftDate(end, 0) || end < start) return fail('시작일과 종료일을 확인하세요.');
+    if (schoolPlan && model.integration) {
+      const bounds = AcademicEngine.bounds(schoolPlan.year);
+      if (start < (model.integration.term === 1 ? bounds.start : schoolPlan.secondTerm) ||
+        end > (model.integration.term === 1 ? dates.shiftDate(schoolPlan.secondTerm,-1) : bounds.end)) return fail('선택한 학기 안에서 순환 배정 기간을 지정하세요.');
+    }
     if ((Date.parse(end) - Date.parse(start)) / 86400000 > 730) return fail('기간은 731일 이내로 설정하세요.');
     const classIds = new Set(model.classes.map(c => c.id));
     if (!targets.length || targets.some(t => !classIds.has(t.classId) || !Number.isInteger(t.hours) || t.hours < 1 || t.hours > 999) ||
@@ -29,7 +34,9 @@
       }
     }
     const reqRooms = new Map(model.requirements.map(r => [r.id, r.roomId]));
-    for (const l of lessons) {
+    const projector = schoolPlan && model.integration && IntegratedSchedule.createProjector({plan:schoolPlan,
+      model:{...model, visits:(model.visits || []).filter(v=>!config.id || v.rotationId!==config.id)}, result:{lessons}});
+    for (const l of projector ? [] : lessons) {
       if (l.teacherId === teacherId || (roomId && reqRooms.get(l.requirementId) === roomId)) fixed.add(l.slot);
       weeklyClasses[l.slot].add(l.classId);
     }
@@ -50,7 +57,14 @@
         if (fixed.has(slot)) continue;
         const active = booked[slot].filter(v => v.start <= date && date <= v.end);
         if (active.some(v => v.teacherId === teacherId || (roomId && v.roomId === roomId))) continue;
-        times.push({date, slot, blocked: new Set([...weeklyClasses[slot], ...active.map(v=>v.classId)])});
+        const blocked = new Set([...weeklyClasses[slot], ...active.map(v=>v.classId)]);
+        let resourceBusy = false;
+        if (projector) for (const cls of model.classes) {
+          const dayPlan = projector.resolveDay(cls,date), cell = dayPlan.lessons[slot % 8];
+          if (!cell || cell.kind !== 'academic' || cell.teacherId || cell.roomId) blocked.add(cls.id);
+          if (cell && (cell.teacherId === teacherId || (roomId && cell.roomId === roomId))) resourceBusy = true;
+        }
+        if (!resourceBusy) times.push({date, slot, blocked});
       }
     }
     // An alternating path moves earlier classes only when a free compatible time cannot be used directly.

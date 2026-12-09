@@ -6,7 +6,13 @@
   const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
   const DOC_REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const PKG_REL = 'http://schemas.openxmlformats.org/package/2006/relationships';
-  const columns = ['A', 'B', 'C', 'D', 'E', 'F'];
+  function columnName(index) {
+    let name = '';
+    for (let n = index + 1; n > 0; n = Math.floor((n - 1) / 26)) {
+      name = String.fromCharCode(65 + (n - 1) % 26) + name;
+    }
+    return name;
+  }
 
   function xml(value) {
     return String(value ?? '').replace(/[^\t\n\r\u0020-\uD7FF\uE000-\uFFFD\u{10000}-\u{10FFFF}]/gu, '\uFFFD')
@@ -136,11 +142,15 @@
 
   function worksheet(table, strings) {
     const rows = [], merges = [];
+    const grid = Array.isArray(table.headers);
+    const widths = grid ? table.headers.map((_, i) => table.widths?.[i] || 20) : [10, 29, 29, 29, 29, 29];
+    const lastCol = columnName(widths.length - 1);
     function addRow(values, styles, height) {
       const n = rows.length + 1;
       if (n > 1048576) throw new Error('시간표가 Excel 시트의 최대 행 수를 초과합니다.');
       const cells = values.map((value, col) => {
-        const start = '<c r="' + columns[col] + n + '" s="' + styles[col] + '"';
+        const start = '<c r="' + columnName(col) + n + '" s="' + styles[col] + '"';
+        if (typeof value === 'number') return start + '><v>' + value + '</v></c>';
         return value === '' ? start + '/>' : start + ' t="s"><v>' + strings.id(value) + '</v></c>';
       }).join('');
       rows.push('<row r="' + n + '" ht="' + height + '" customHeight="1">' + cells + '</row>');
@@ -149,14 +159,24 @@
       for (const part of splitText(value, width, 12)) {
         addRow([part.text], [style], part.lines * lineHeight + 10);
         const n = rows.length;
-        merges.push('<mergeCell ref="A' + n + ':F' + n + '"/>');
+        merges.push('<mergeCell ref="A' + n + ':' + lastCol + n + '"/>');
       }
     }
     addHeading(table.title, 1, 86, 24);
     addHeading(table.subtitle, 2, 120, 16);
-    addRow(['교시', ...table.days.map(String)], [3, 3, 3, 3, 3, 3], 26);
+    addRow(grid ? table.headers : ['교시', ...table.days.map(String)], widths.map(() => 3), 26);
     const headerRow = rows.length;
     for (const period of table.rows) {
+      if (grid) {
+        const fragments = period.map((value, i) => typeof value === 'number'
+          ? [{ text: value, lines: 1 }] : splitText(value, Math.max(4, widths[i] - 2), 14));
+        for (let line = 0; line < Math.max(...fragments.map(parts => parts.length)); line++) {
+          const parts = fragments.map(parts => parts[line]);
+          addRow(parts.map(part => part?.text ?? ''), widths.map((_, i) => i === 0 ? 4 : 5),
+            Math.max(...parts.map(part => part?.lines || 1)) * 18 + 8);
+        }
+        continue;
+      }
       const dayChunks = period.cells.map(lessonChunks);
       const periodChunks = splitText(period.period, 8, 14);
       const count = Math.max(periodChunks.length, ...dayChunks.map(day => day.length));
@@ -169,11 +189,10 @@
     }
     const active = 'A' + (headerRow + 1);
     const content = XML + '<worksheet xmlns="' + MAIN + '"><sheetPr><pageSetUpPr fitToPage="1"/></sheetPr>' +
-      '<dimension ref="A1:F' + rows.length + '"/><sheetViews><sheetView showGridLines="0" workbookViewId="0">' +
+      '<dimension ref="A1:' + lastCol + rows.length + '"/><sheetViews><sheetView showGridLines="0" workbookViewId="0">' +
       '<pane ySplit="' + headerRow + '" topLeftCell="' + active + '" activePane="bottomLeft" state="frozen"/>' +
       '<selection pane="bottomLeft" activeCell="' + active + '" sqref="' + active + '"/></sheetView></sheetViews>' +
-      '<sheetFormatPr defaultRowHeight="18"/><cols><col min="1" max="1" width="10" customWidth="1"/>' +
-      '<col min="2" max="6" width="29" customWidth="1"/></cols><sheetData>' + rows.join('') +
+      '<sheetFormatPr defaultRowHeight="18"/><cols>' + widths.map((w, i) => '<col min="' + (i + 1) + '" max="' + (i + 1) + '" width="' + w + '" customWidth="1"/>').join('') + '</cols><sheetData>' + rows.join('') +
       '</sheetData><mergeCells count="' + merges.length + '">' + merges.join('') + '</mergeCells>' +
       '<printOptions horizontalCentered="1"/><pageMargins left="0.3" right="0.3" top="0.4" bottom="0.4" header="0.15" footer="0.15"/>' +
       '<pageSetup paperSize="9" orientation="landscape" fitToWidth="1" fitToHeight="0"/></worksheet>';
@@ -227,8 +246,10 @@
 
   function create(data) {
     if (!Array.isArray(data?.tables) || !data.tables.length || data.tables.some(table =>
-      !Array.isArray(table?.days) || table.days.length !== 5 || !Array.isArray(table.rows) ||
-      table.rows.some(row => !Array.isArray(row?.cells) || row.cells.length !== 5 || !row.cells.every(Array.isArray)))) {
+      Array.isArray(table?.headers) ? (!table.headers.length || !Array.isArray(table.rows) ||
+        table.rows.some(row => !Array.isArray(row) || row.length !== table.headers.length)) :
+        (!Array.isArray(table?.days) || table.days.length !== 5 || !Array.isArray(table.rows) ||
+        table.rows.some(row => !Array.isArray(row?.cells) || row.cells.length !== 5 || !row.cells.every(Array.isArray))))) {
       throw new Error('요일별 시간표가 한 개 이상 필요합니다.');
     }
     const zip = globalThis.TimetableZip ?? (typeof require === 'function' ? require('./zip.js') : null);

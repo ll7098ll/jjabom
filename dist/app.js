@@ -5,6 +5,18 @@
   const visits = globalThis.TimetableVisits;
   const $ = id => document.getElementById(id);
   const STORE = 'sigan.timetable.v1';
+  const workspace = globalThis.SchoolWorkspace;
+  const query = new URLSearchParams(location.search);
+  const year = workspace?.yearFromLocation();
+  let profile = null;
+  if (!query.has('legacy') && workspace) {
+    try { profile = workspace.read(year); } catch { /* The standalone generator can run without browser storage. */ }
+  }
+  const term = query.get('term') === '2' ? 2 : 1;
+  if (!profile && query.has('year') && workspace && !query.has('legacy')) {
+    location.replace('school.html?year=' + year);
+    return;
+  }
   const exportFormats = {
     hwpx: { name: '한글', create: data => globalThis.TimetableHwpx.create(data) },
     xlsx: { name: '엑셀', create: data => globalThis.TimetableXlsx.create(data) }
@@ -44,8 +56,11 @@
   function color(subject) { return 'color-' + (colors.has(subject.color) ? subject.color : 'purple'); }
   function index(items) { return new Map(items.map(item => [item.id, item])); }
 
-  let model = engine.defaultModel();
+  let model = profile ? workspace.syncModel(year, null, term) : engine.defaultModel();
   let result;
+  let confirmed = null;
+  let saveError = '';
+  let newerChanges = false;
   let view = 'all';
   let exporting = false;
   let subjectFilter = '';
@@ -63,15 +78,17 @@
 
   function restore() {
     try {
-      const saved = JSON.parse(localStorage.getItem(STORE));
-      if (saved && !engine.validate(saved.model)) {
-        model = saved.model;
+      const saved = profile ? workspace.loadTimetable(year, term) : JSON.parse(localStorage.getItem(STORE));
+      if (saved?.model && (profile || !engine.validate(saved.model))) {
+        model = profile ? workspace.syncModel(year, saved.model, term) : saved.model;
+        confirmed = saved.confirmed || null;
         showLocations = saved.showLocations !== false;
         if (typeof saved.weekStart === 'string' && saved.weekStart) weekStart = visits.mondayOf(saved.weekStart) || '';
-        if (saved.result?.ok && validSavedLessons(saved.result.lessons)) result = saved.result;
+        if (saved.result?.ok && !engine.validate(model) && validSavedLessons(saved.result.lessons)) result = saved.result;
       }
     } catch { /* A new session also works when local storage is unavailable. */ }
     if (!result) result = engine.generate(model);
+    if (profile && query.has('date')) weekStart = visits.mondayOf(query.get('date')) || '';
   }
 
   function validSavedLessons(lessons) {
@@ -81,7 +98,6 @@
     const counts = new Map();
     const teacherSlots = new Set();
     const classSlots = new Set();
-    const subjectDays = new Set();
     for (const lesson of lessons) {
       const req = requirements.get(lesson?.requirementId);
       if (!req || req.teacherId !== lesson.teacherId || req.subjectId !== lesson.subjectId || req.classId !== lesson.classId) return false;
@@ -90,23 +106,38 @@
       if (teachers.get(teacherId).blocked?.includes(slot) || model.classBlocked?.[classId]?.includes(slot)) return false;
       const teacherKey = JSON.stringify([teacherId, slot]);
       const classKey = JSON.stringify([classId, slot]);
-      const dayKey = JSON.stringify([classId, subjectId, Math.floor(slot / 8)]);
-      if (teacherSlots.has(teacherKey) || classSlots.has(classKey) || (model.spreadDays && subjectDays.has(dayKey))) return false;
+      if (teacherSlots.has(teacherKey) || classSlots.has(classKey)) return false;
       teacherSlots.add(teacherKey);
       classSlots.add(classKey);
-      subjectDays.add(dayKey);
       counts.set(req.id, (counts.get(req.id) || 0) + 1);
     }
     return model.requirements.every(req => req.hours === counts.get(req.id)) &&
-      engine.fitsTimeRules(model, lessons) && engine.fitsRoomRules(model, lessons);
+      engine.fitsDistribution(model, lessons) && engine.fitsTimeRules(model, lessons) && engine.fitsRoomRules(model, lessons);
   }
 
   function persist() {
     try {
-      localStorage.setItem(STORE, JSON.stringify({ model, result, showLocations, weekStart }));
+      if (profile && newerChanges) throw new Error('다른 창에서 학교 자료를 변경했습니다. 새로고침 후 편집해 주세요.');
+      const payload = { model, result, showLocations, weekStart };
+      if (profile) workspace.saveTimetable(year, { ...payload, confirmed }, term);
+      else localStorage.setItem(STORE, JSON.stringify(payload));
       stored = true;
-    } catch { stored = false; }
-    $('storage-status').lastElementChild.textContent = stored ? '이 기기에 저장됨' : '이 기기에 저장할 수 없음';
+      saveError = '';
+    } catch (error) { stored = false; saveError = error.message || '이 기기에 저장할 수 없습니다.'; }
+    $('storage-status').lastElementChild.textContent = stored ? '이 기기에 저장됨' : saveError;
+    return stored;
+  }
+
+  function termBounds() {
+    const plan = workspace.readPlan(year);
+    return {start:term === 1 ? year + '-03-01' : plan.secondTerm,
+      end:term === 1 ? visits.shiftDate(plan.secondTerm,-1) : AcademicEngine.bounds(year).end};
+  }
+
+  function termDate(preferred = visits.today()) {
+    if (!profile) return preferred;
+    const {start,end} = termBounds();
+    return preferred >= start && preferred <= end ? preferred : start;
   }
 
   function note(message) {
@@ -148,7 +179,15 @@
     $('week-navigation').hidden = !weekStart;
     $('base-week').setAttribute('aria-pressed', String(!weekStart));
     $('dated-week').setAttribute('aria-pressed', String(!!weekStart));
-    if (weekStart) $('week-date').value = weekStart;
+    if (profile) {
+      const {start,end} = termBounds();
+      if (weekStart && (weekStart > end || visits.shiftDate(weekStart,6) < start)) weekStart = visits.mondayOf(start);
+      $('week-date').min = start; $('week-date').max = end;
+      $('prev-week').disabled = weekStart <= visits.mondayOf(start);
+      $('next-week').disabled = weekStart >= visits.mondayOf(end);
+      $('this-week').disabled = visits.today() < start || visits.today() > end;
+    }
+    if (weekStart) $('week-date').value = termDate(weekStart);
   }
 
   function changeWeek(date) {
@@ -185,6 +224,52 @@
     ).join('');
   }
 
+  function projectWeek() {
+    if (!profile || !weekStart) return null;
+    const plan = workspace.readPlan(year);
+    const other = workspace.loadTimetable(year, term === 1 ? 2 : 1)?.confirmed;
+    const projector = IntegratedSchedule.createProjector({ plan, model, result, classes: model.classes,
+      timetableForTerm: value => value === term ? { model, result } : other || null });
+    const bounds = AcademicEngine.bounds(year);
+    return Array.from({length:7}, (_, offset) => {
+      const date = visits.shiftDate(weekStart, offset);
+      if (date < bounds.start || date > bounds.end) return [];
+      return model.classes.map(cls => ({ cls, date, day: projector.resolveDay(cls,date) }));
+    });
+  }
+
+  function previewHours() {
+    const plan = workspace.readPlan(year);
+    const projector = IntegratedSchedule.createProjector({plan,model,result});
+    const bounds = AcademicEngine.bounds(year);
+    const start = term === 1 ? bounds.start : plan.secondTerm;
+    const end = term === 1 ? visits.shiftDate(plan.secondTerm,-1) : bounds.end;
+    const counts = new Map(model.classes.map(cls => [cls.id,{periods:0,specialist:0,removed:0}]));
+    const subjectCounts = new Map(model.classes.map(cls => [cls.id,new Map()]));
+    const workload = new Map(model.teachers.map(t => [t.id,0]));
+    for (const date of AcademicEngine.datesBetween(start,end)) for (const cls of model.classes) {
+      const day = projector.resolveDay(cls,date), count = counts.get(cls.id);
+      count.periods += day.lessons.length;
+      for (const lesson of day.lessons) if (lesson.requirementId || lesson.visitId) {
+        count.specialist++;
+        const subjects = subjectCounts.get(cls.id), label = lesson.subjectName || '교과 미지정';
+        subjects.set(label,(subjects.get(label) || 0)+1);
+        if (lesson.teacherId) workload.set(lesson.teacherId,(workload.get(lesson.teacherId) || 0)+1);
+      }
+      count.removed += day.impacts.filter(i => i.lesson.requirementId || i.lesson.visitId).length;
+    }
+    $('hours-heading').textContent = year + '학년도 ' + term + '학기 시수 미리보기';
+    $('projected-hours').innerHTML = `<p>${escape(start)} ~ ${escape(end)} · 현재 편성안에 학사일정을 적용한 예정 시수입니다.</p>
+      <table><thead><tr><th>학급</th><th>총 운영</th><th>전담·기간 수업</th><th>휴업·대체 등 제외</th></tr></thead>
+      <tbody>${model.classes.map(cls => {const count=counts.get(cls.id);return `<tr><th>${escape(cls.name)}</th><td>${count.periods}</td><td>${count.specialist}</td><td>${count.removed}</td></tr>`;}).join('')}</tbody></table>
+      <details><summary>반별 전담 교과 시수</summary>
+      <table><thead><tr><th>학급</th><th>반영 교과</th><th>차시</th></tr></thead><tbody>
+      ${model.classes.flatMap(cls=>[...subjectCounts.get(cls.id)].map(([name,count])=>`<tr><th>${escape(cls.name)}</th><td>${escape(name)}</td><td>${count}</td></tr>`)).join('')}</tbody></table></details>
+      <table><thead><tr><th>담당 교사·강사</th><th>학기 담당 차시</th></tr></thead>
+      <tbody>${model.teachers.map(t => `<tr><th>${escape(t.name)}</th><td>${workload.get(t.id) || 0}</td></tr>`).join('')}</tbody></table>`;
+    $('hours-preview').showModal();
+  }
+
   function buildTables(scope, subjectId = '') {
     const classes = index(model.classes);
     const teachers = index(model.teachers);
@@ -192,14 +277,17 @@
     const rooms = index(model.rooms || []);
     const requirements = index(model.requirements);
     const selectedSubject = subjects.get(subjectId);
-    const days = engine.DAYS.map((day, i) => weekStart
+    const projection = projectWeek();
+    const dayCount = projection?.[6].some(item => item.day.open) ? 7 : projection?.[5].some(item => item.day.open) ? 6 : 5;
+    const days = [...engine.DAYS, '토','일'].slice(0, dayCount).map((day, i) => weekStart
       ? day + '요일 ' + visits.shiftDate(weekStart, i).slice(5).replace('-', '/')
       : day + '요일');
     function emptyTable(title, sheetName) {
-      const rows = Array.from({ length: model.periods }, (_, p) => ({
+      const periodCount = projection ? Math.max(model.periods,...projection.flat().map(item => item.day.lessons.length)) : model.periods;
+      const rows = Array.from({ length: periodCount }, (_, p) => ({
         period: (p + 1) + '교시', cells: days.map(() => [])
       }));
-      return { title, sheetName, days, rows, count: 0, bookingCount: 0, visitCount: 0 };
+      return { title, sheetName, days, rows, count: 0, bookingCount: 0, visitCount: 0, impacts: [] };
     }
     const all = scope.all ? emptyTable('전체 시간표', '전체 시간표') : null;
     const teacherTables = new Map(scope.teachers.map(id => {
@@ -215,14 +303,37 @@
       return [id, emptyTable('특별실별 시간표 · ' + name, '특별실 · ' + name)];
     }));
     const tables = [...(all ? [all] : []), ...teacherTables.values(), ...classTables.values(), ...roomTables.values()];
-    function addEntry(table, slot, entry) {
-      table.rows[slot % 8].cells[Math.floor(slot / 8)].push(entry);
+    function addEntry(table, slot, entry, day = Math.floor(slot / 8), period = slot % 8) {
+      table.rows[period].cells[day].push(entry);
       if (entry.kind === 'booking') table.bookingCount++;
       else if (entry.kind !== 'blocked') table.count++;
       if (entry.kind === 'visit') table.visitCount++;
     }
     if (canViewSchedule()) {
-      (result.lessons || []).forEach((lesson, i) => {
+      if (projection) projection.forEach((items, dayIndex) => {
+        for (const {cls, day,date} of items) {
+          for (const lesson of day.lessons) {
+            if (!['weekly','visit','rotation'].includes(lesson.kind) && !lesson.teacherId) continue;
+            if (subjectId && lesson.weeklySubjectId !== subjectId && lesson.subjectId !== (selectedSubject?.academicSubjectId || subjectId)) continue;
+            const visit = lesson.kind === 'visit' || lesson.kind === 'rotation';
+            const item = { kind: 'projected', subject: lesson.title || lesson.subjectName || '수업', teacher: teachers.get(lesson.teacherId)?.name || '',
+              className: cls.name, location: showLocations ? rooms.get(lesson.roomId)?.name || '' : '',
+              color: visit ? 'color-rose' : color(subjects.get(lesson.weeklySubjectId) || {}), datedVisit: visit };
+            for (const table of [all, classTables.get(cls.id), teacherTables.get(lesson.teacherId), roomTables.get(lesson.roomId)]) {
+              if (table) { addEntry(table, 0, item, dayIndex, lesson.period - 1); if (visit) table.visitCount++; }
+            }
+          }
+          for (const impact of day.impacts || []) {
+            const lesson = impact.lesson || {};
+            if (subjectId && lesson.weeklySubjectId !== subjectId && lesson.subjectId !== (selectedSubject?.academicSubjectId || subjectId)) continue;
+            const message = date + ' ' + cls.name + ' ' + impact.period + '교시 · ' + impact.reason;
+            for (const table of [all, classTables.get(cls.id),teacherTables.get(lesson.teacherId),roomTables.get(lesson.roomId)]) {
+              if (table) table.impacts.push(message);
+            }
+          }
+        }
+      });
+      else (result.lessons || []).forEach((lesson, i) => {
         if (subjectId && lesson.subjectId !== subjectId) return;
         const { classId, teacherId, slot } = lesson;
         const byTeacher = teacherTables.get(teacherId);
@@ -239,7 +350,7 @@
           if (table) addEntry(table, slot, entry);
         }
       });
-      if (weekStart) {
+      if (weekStart && !projection) {
         for (const {visit} of visits.forWeek(model.visits || [], weekStart)) {
           if (subjectId && selectedSubject?.name !== visit.title) continue;
           const room = rooms.get(visit.roomId);
@@ -257,7 +368,10 @@
         const roomTable = roomTables.get(room.id);
         if (roomTable) {
           for (const slot of room.blocked || []) {
-            if (slot % 8 < model.periods) addEntry(roomTable, slot, { kind: 'blocked', subject: '사용 불가' });
+            const day = Math.floor(slot / 8), period = slot % 8;
+            if (period < model.periods && (!projection || projection[day].some(item => item.day.open && item.day.lessons.length > period))) {
+              addEntry(roomTable, slot, { kind: 'blocked', subject: '사용 불가' });
+            }
           }
         }
         if (subjectId) continue;
@@ -267,14 +381,19 @@
             className: classes.get(booking.classId)?.name || '', teacher: '',
             location: showLocations ? room.name : '', color: 'color-teal'
           };
-          for (const table of [all, classTables.get(booking.classId), roomTable]) {
-            if (table) addEntry(table, booking.slot, entry);
-          }
+          const targets = [all, classTables.get(booking.classId), roomTable].filter(Boolean);
+          if (!projection) for (const table of targets) addEntry(table, booking.slot, entry);
+          else projection.forEach((items,d) => {
+            const p = booking.slot % 8;
+            const active = items.some(({cls,day}) => (!booking.classId || cls.id === booking.classId) &&
+              day.open && day.weekday === Math.floor(booking.slot / 8) && day.lessons.length > p);
+            if (active) for (const table of targets) addEntry(table, 0, entry, d, p);
+          });
         }
       }
     }
     for (const table of tables) {
-      table.subtitle = [weekStart ? weekStart + ' ~ ' + visits.shiftDate(weekStart, 4) : '', selectedSubject?.name,
+      table.subtitle = [profile ? year + '학년도 ' + term + '학기 편성안' : '', weekStart ? weekStart + ' ~ ' + visits.shiftDate(weekStart, dayCount - 1) : '', selectedSubject?.name,
         canViewSchedule() ? `주 ${table.count}차시` : '', result.ok ? '' : '기본 주간표 미편성',
         table.visitCount ? `기간 수업 ${table.visitCount}차시 포함` : '',
         table.bookingCount ? `고정 사용 ${table.bookingCount}건` : ''].filter(Boolean).join(' · ');
@@ -324,6 +443,7 @@
           if (entry.kind === 'blocked') return '<span class="room-block">사용 불가</span>';
           const meta = [entry.className, entry.teacher].filter(Boolean).join(' · ');
           const label = [days[day], row.period, entry.subject, meta, entry.location].filter(Boolean).join(', ');
+          if (entry.kind === 'projected') return `<div class="lesson ${entry.color}">${entry.datedVisit ? '<span class="visit-marker">기간 수업</span>' : ''}<span class="lesson-title">${escape(entry.subject)}</span><span class="lesson-meta">${escape(meta)}</span>${entry.location ? '<span class="lesson-location">'+escape(entry.location)+'</span>' : ''}</div>`;
           let action = `data-lesson="${entry.index}"`;
           if (entry.kind === 'booking') action = `data-settings="rooms" data-focus-id="${escape(entry.roomId)}"`;
           if (entry.kind === 'visit') action = `data-visit-editor data-focus-id="${escape(entry.visitId)}"`;
@@ -335,7 +455,8 @@
       return `<tr><th scope="row">${row.period}</th>${cells}</tr>`;
     }).join('');
     const notice = result.ok ? '' : `<p class="partial-week">기본 주간표 미편성 · ${escape(result.message)}</p>`;
-    $('table-wrap').innerHTML = notice + `<table class="timetable" aria-labelledby="board-title"><thead><tr><th scope="col">교시</th>${days.map(d => `<th scope="col">${d}</th>`).join('')}</tr></thead><tbody>${tableRows}</tbody></table>`;
+    const impacts = table.impacts.length ? `<details class="dated-impact"><summary>학사일정으로 달라진 수업 ${table.impacts.length}건</summary><ul>${table.impacts.map(m=>'<li>'+escape(m)+'</li>').join('')}</ul></details>` : '';
+    $('table-wrap').innerHTML = notice + impacts + `<table class="timetable" aria-labelledby="board-title"><thead><tr><th scope="col">교시</th>${days.map(d => `<th scope="col">${d}</th>`).join('')}</tr></thead><tbody>${tableRows}</tbody></table>`;
   }
 
   function render() {
@@ -345,7 +466,19 @@
       delete example.rooms;
       for (const req of example.requirements) delete req.roomId;
     }
-    $('example-footer').hidden = JSON.stringify(model) !== JSON.stringify(example);
+    $('example-footer').hidden = !!profile || JSON.stringify(model) !== JSON.stringify(example);
+    if (profile) {
+      $('school-term').hidden = false;
+      $('school-year-label').textContent = profile.schoolName + ' · ' + year + '학년도';
+      $('timetable-term').value = String(term);
+      $('school-link').href = 'school.html?year=' + year;
+      $('academic-link').href = 'academic.html?year=' + year;
+      const applied = confirmed && JSON.stringify(confirmed.model) === JSON.stringify(model) && JSON.stringify(confirmed.result) === JSON.stringify(result);
+      $('apply-timetable').disabled = !result.ok || busy || applied;
+      $('release-timetable').hidden = !confirmed;
+      $('preview-hours').disabled = busy || !model.classes.length;
+      $('apply-status').textContent = applied ? '학사일정에 적용됨' : confirmed ? '편성 변경 · 적용 대기' : '학사일정 적용 전';
+    }
     const ruleCount = model.timeRules?.length || 0;
     $('time-rule-count').hidden = !ruleCount;
     $('time-rule-count').textContent = ruleCount;
@@ -383,8 +516,12 @@
         classes: model.classes.map(cls => cls.id),
         rooms: (model.rooms || []).map(room => room.id)
       });
-      const title = '전담시간표 모음' + (weekStart ? ' (' + weekStart + ' 주간)' : '');
-      const blob = await exportFormats[ext].create({ title, tables });
+      const title = (profile ? year + '학년도 ' + term + '학기 ' : '') + '전담시간표 모음' + (weekStart ? ' (' + weekStart + ' 주간)' : '');
+      const exportTables = tables.map(table => table.days.length === 5 ? table : {
+        ...table, headers: ['교시', ...table.days], rows: table.rows.map(row => [row.period, ...row.cells.map(entries =>
+          entries.map(entry => [entry.subject, entry.className, entry.teacher, entry.location].filter(Boolean).join(' · ')).join('\n'))]) });
+      if (tables[0]?.impacts.length) exportTables.push({title:'학사일정 변경 내역',sheetName:'학사일정 변경',headers:['변경된 수업'],rows:tables[0].impacts.map(message=>[message])});
+      const blob = await exportFormats[ext].create({ title, tables: exportTables });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = url;
@@ -409,11 +546,25 @@
     closeMenu();
     globalThis.TimetableSettings.open(section, source, draft => {
       if (JSON.stringify(draft) === JSON.stringify(source)) return;
-      saveModel(draft);
+      return saveModel(draft);
     }, focusId);
   }
 
   function saveModel(draft) {
+    if (profile) {
+      const previous = {model, result};
+      model = draft;
+      if (!result.ok || !validSavedLessons(result.lessons)) result = engine.generate(model);
+      if (!persist()) {
+        model = previous.model;
+        result = previous.result;
+        note(saveError);
+        return saveError;
+      }
+      render();
+      note('편성안을 저장했습니다. 검토 후 학사일정에 적용하세요.');
+      return;
+    }
     model = draft;
     if (result.ok && validSavedLessons(result.lessons)) {
       persist();
@@ -427,15 +578,16 @@
   function editVisits(focusId, editor = globalThis.VisitEditor) {
     if (busy) return;
     closeMenu();
-    editor.open(model, result.ok ? result.lessons : [], (draft, date) => {
+    editor.open(model, result.ok && (!profile || editor === globalThis.RotationEditor) ? result.lessons : [], (draft, date) => {
       if (date) {
         weekStart = visits.mondayOf(date);
         view = 'all';
         subjectFilter = '';
       }
-      if (JSON.stringify(draft) !== JSON.stringify(model)) saveModel(draft);
+      if (JSON.stringify(draft) !== JSON.stringify(model)) return saveModel(draft);
       else { render(); persist(); }
-    }, { focusId, date: weekStart || visits.today(), openRotation: () => editVisits(undefined, globalThis.RotationEditor) });
+    }, { focusId, date: termDate(weekStart || visits.today()), schoolPlan: profile ? workspace.readPlan(year) : null,
+      openRotation: () => editVisits(undefined, globalThis.RotationEditor) });
   }
 
   async function generate(changed = false) {
@@ -480,7 +632,36 @@
   document.querySelector('.paper-grid').innerHTML = '<b></b>'.repeat(20);
   restore();
   render();
-  persist();
+  if (!profile) persist();
+  $('timetable-term').addEventListener('change', e => {
+    if (!profile) return;
+    location.href = 'generator.html?year=' + year + '&term=' + e.target.value;
+  });
+  $('apply-timetable').addEventListener('click', () => {
+    if (!profile || !result.ok || busy) return;
+    const previous = confirmed;
+    confirmed = structuredClone({ model, result });
+    if (!persist()) confirmed = previous;
+    render();
+    note(stored ? term + '학기 시간표를 학사일정과 반별 시수에 적용했습니다.' : saveError);
+  });
+  $('preview-hours').addEventListener('click', previewHours);
+  $('release-timetable').addEventListener('click', () => {
+    if (!confirmed || !profile || busy || !window.confirm(year + '학년도 ' + term + '학기 전담 편성의 학사일정 적용을 해제할까요? 편성안은 저장됩니다.')) return;
+    const previous = confirmed;
+    confirmed = null;
+    if (!persist()) confirmed = previous;
+    render();
+    note(stored ? term + '학기 전담 배정을 학사일정과 시수표에서 해제했습니다.' : saveError);
+  });
+  window.addEventListener('storage', event => {
+    if (!profile || (event.key !== null && !['sigan.school.v1.' + year, 'sigan.academic.v2.' + year,
+      'sigan.school.timetable.v1.' + year + '.' + term].includes(event.key))) return;
+    if (document.querySelector('dialog[open]')) {
+      newerChanges = true;
+      note('다른 창에서 학교 자료가 바뀌었습니다. 새로고침해 변경 사항을 불러오세요.');
+    } else location.reload();
+  });
 
   document.addEventListener('click', event => {
     const button = event.target.closest('button');
@@ -506,7 +687,7 @@
   $('class-filter').addEventListener('change', e => { classFilter = e.target.value; renderTable(); });
   $('room-filter').addEventListener('change', e => { roomFilter = e.target.value; renderTable(); });
   $('base-week').addEventListener('click', () => changeWeek(''));
-  $('dated-week').addEventListener('click', () => changeWeek($('week-date').value || visits.today()));
+  $('dated-week').addEventListener('click', () => changeWeek($('week-date').value || termDate()));
   $('week-date').addEventListener('change', e => {
     if (e.target.value) changeWeek(e.target.value);
     else syncWeekControls();

@@ -128,6 +128,7 @@
     for (const [id, slots] of Object.entries(model.classBlocked || {})) {
       if (!ids.classes.has(id) || !validSlots(slots)) return '학급별 수업 불가 시간을 확인해 주세요.';
     }
+    const teacherLoads = new Map();
     for (const req of model.requirements) {
       if (!ids.classes.has(req.classId) || !ids.teachers.has(req.teacherId) || !ids.subjects.has(req.subjectId)) {
         return '각 수업에 등록된 학급, 교사, 과목을 선택해 주세요.';
@@ -136,6 +137,15 @@
         return '수업에 사용할 특별실을 등록된 목록에서 선택해 주세요.';
       }
       if (!Number.isSafeInteger(req.hours) || req.hours < 1) return '주당 수업 시수는 1 이상의 정수여야 합니다.';
+      if (req.consecutive && req.hours % 2) return '2차시씩 연속 편성할 수업의 주당 시수는 짝수로 입력하세요.';
+      teacherLoads.set(req.teacherId, (teacherLoads.get(req.teacherId) || 0) + req.hours);
+    }
+    if (model.integration) for (const teacher of model.teachers) {
+      const hours = teacherLoads.get(teacher.id) || 0;
+      if (teacher.maxWeeklyHours != null && hours > teacher.maxWeeklyHours) {
+        return teacher.name + ' 선생님의 주당 배정은 ' + hours + '차시로 학교 기본정보의 상한 ' +
+          teacher.maxWeeklyHours + '차시를 넘습니다. ' + (hours - teacher.maxWeeklyHours) + '차시 이상을 다른 교사에게 배정하거나 주당 상한을 수정하세요.';
+      }
     }
     for (const cls of model.classes) {
       if (cls.grade != null && !validGrade(cls.grade)) return cls.name + '의 학년은 1~6학년 중에서 선택해 주세요.';
@@ -212,7 +222,7 @@
 
   function validateVisits(model, lessons) {
     if (model.visits === undefined) return null;
-    return visitCalendar ? visitCalendar.validate(model, lessons) : '기간 수업 모듈을 불러올 수 없습니다.';
+    return visitCalendar ? visitCalendar.validate(model, model.integration ? undefined : lessons) : '기간 수업 모듈을 불러올 수 없습니다.';
   }
 
   function pairKey(classId, subjectId) {
@@ -262,10 +272,47 @@
       const req = requirements.get(lesson?.requirementId);
       if (!req || !Number.isInteger(lesson.slot) || lesson.slot < 0 ||
           lesson.slot >= SLOT_COUNT || lesson.slot % PERIODS >= model.periods) return false;
+      if (!fitsAcademic(model, req, lesson.slot)) return false;
       if (calendar.classBusy.get(req.classId).has(lesson.slot)) return false;
       const slots = calendar.roomBusy.get(req.roomId);
       if (slots?.has(lesson.slot)) return false;
       slots?.add(lesson.slot);
+    }
+    return true;
+  }
+
+  function fitsAcademic(model, req, slot) {
+    if (!model.integration) return true;
+    const grade = gradeOf(model.classes.find(cls => cls.id === req.classId));
+    const template = model.integration.grades?.[grade];
+    if (!template) return false;
+    const day = Math.floor(slot / PERIODS), period = slot % PERIODS;
+    if (period >= template.hours[day]) return false;
+    const week = model.integration.classes?.[req.classId]?.week || template.week;
+    const cell = week?.[day]?.[period];
+    if (!cell?.subjectId) return true;
+    const subject = model.subjects.find(item => item.id === req.subjectId);
+    const mappedId = subject?.academicByGrade?.[grade] ?? subject?.academicSubjectId ?? subject?.id;
+    return cell.subjectId === mappedId && (!cell.teacherId || cell.teacherId === req.teacherId);
+  }
+
+  function fitsDistribution(model, lessons) {
+    const byRequirement = new Map();
+    for (const lesson of lessons) {
+      if (!byRequirement.has(lesson.requirementId)) byRequirement.set(lesson.requirementId,[]);
+      byRequirement.get(lesson.requirementId).push(lesson.slot);
+    }
+    const taughtDays = new Set();
+    for (const req of model.requirements) {
+      const slots = (byRequirement.get(req.id) || []).sort((a,b)=>a-b);
+      const width = req.consecutive ? 2 : 1;
+      for (let i=0; i<slots.length; i+=width) {
+        const first = slots[i], day = Math.floor(first / PERIODS);
+        if (width === 2 && (slots[i+1] !== first+1 || Math.floor(slots[i+1]/PERIODS) !== day)) return false;
+        const key = JSON.stringify([req.classId,req.subjectId,day]);
+        if (model.spreadDays && taughtDays.has(key)) return false;
+        taughtDays.add(key);
+      }
     }
     return true;
   }
@@ -290,8 +337,8 @@
     const rooms = new Map((model.rooms || []).map(room => [
       room.id, { ...resource(room, calendar.roomBusy.get(room.id)), available: new Set() }
     ]));
-    // The base timetable repeats every week, so a visit reserves its slot even for a single date.
-    for (const visit of model.visits || []) {
+    // The standalone planner reserves visits in the repeating timetable. The school calendar resolves them by date.
+    for (const visit of model.integration ? [] : model.visits || []) {
       const resources = [teachers.get(visit.teacherId), classes.get(visit.classId), rooms.get(visit.roomId)];
       for (const item of resources) {
         if (item) {
@@ -312,13 +359,19 @@
       const key = pairKey(req.classId, req.subjectId);
       if (!pairs.has(key)) {
         const rules = rulesForPair(model.timeRules || [], grades.get(req.classId), req.subjectId);
-        pairs.set(key, { ...rules, label, hours: 0, days: 0, remaining: 0, groups: [], daily: new Uint8Array(DAYS.length) });
+        pairs.set(key, { ...rules, label, hours: 0, meetings: 0, days: 0, remaining: 0, groups: [], daily: new Uint8Array(DAYS.length) });
       }
       const pair = pairs.get(key);
-      const available = slots.filter(s => participants.every(item => !item.busy[s]) && pair.only.every(allowed => allowed.has(s)));
+      const allowed = slots.filter(s => participants.every(item => !item.busy[s]) &&
+        pair.only.every(allowed => allowed.has(s)) && fitsAcademic(model, req, s));
+      const width = req.consecutive ? 2 : 1;
+      const available = req.consecutive ? allowed.filter(s => s % PERIODS + 1 < model.periods && allowed.includes(s+1)) : allowed;
       const days = available.reduce((mask, s) => mask | (1 << (s >> 3)), 0);
-      const capacity = model.spreadDays ? dayCounts[days] : available.length;
+      const capacity = width * (model.spreadDays ? dayCounts[days] : available.length);
       if (req.hours > capacity) {
+        if (req.consecutive) return {message:label+' 수업을 주 '+req.hours+'차시, 2차시씩 연속으로 배정할 수 없습니다. 같은 날 연이어 가능한 두 교시를 확인하세요.'};
+        if (model.integration) return { message: label + ' 수업은 주 ' + req.hours + '차시가 필요하지만 배정할 수 있는 시간은 최대 ' + capacity +
+          '차시입니다. 학년별 요일 시수와 학년 기본시간표에서 다른 교과가 고정된 칸, 교사·특별실의 가능 시간을 확인하세요.' };
         const hasVisit = participants.some(item => item.hasVisit);
         if (room || calendar.bookedClasses.has(req.classId) || hasVisit) {
           const factors = [teacher.name + ' 선생님·학급 가능 시간'];
@@ -340,12 +393,13 @@
       }
       for (const item of participants) item.hours += req.hours;
       if (room) {
-        for (const slot of available) room.available.add(slot);
+        for (const slot of allowed) room.available.add(slot);
       }
       pair.hours += req.hours;
+      pair.meetings += req.hours / width;
       pair.remaining += req.hours;
       pair.days |= days;
-      const group = { req, cls, teacher, participants, pair, available, remaining: req.hours, excluded: new Uint8Array(SLOT_COUNT) };
+      const group = { req, cls, teacher, participants, pair, available, width, remaining: req.hours, excluded: new Uint8Array(SLOT_COUNT) };
       groups.push(group);
       pair.groups.push(group);
     }
@@ -365,8 +419,8 @@
     if (model.spreadDays) {
       for (const pair of pairs.values()) {
         const count = dayCounts[pair.days];
-        if (pair.hours > count) {
-          return { message: pair.label + ' 수업 ' + pair.hours + '시간을 ' + count +
+        if (pair.meetings > count) {
+          return { message: pair.label + ' 수업 ' + pair.meetings + '회를 ' + count +
             '일에 하루 한 번씩 배정할 수 없습니다. 시수 또는 요일 분산 조건을 조정해 주세요.' };
         }
       }
@@ -383,7 +437,7 @@
   }
 
   function isFree(group, slot, spreadDays) {
-    return !group.excluded[slot] && group.participants.every(item => !item.busy[slot]) &&
+    return !group.excluded[slot] && group.participants.every(item => !item.busy[slot] && (group.width === 1 || !item.busy[slot+1])) &&
       !(spreadDays && group.pair.daily[slot >> 3]);
   }
 
@@ -392,6 +446,8 @@
       const need = minimum.hours - minimum.count;
       if (need <= 0) continue;
       if (need > pair.remaining) return minimum;
+      // A pair can cover two quota cells on one day. The search below checks both cells together.
+      if (pair.groups.some(group => group.width === 2)) continue;
       const choices = new Set();
       let possible = 0;
       for (const group of pair.groups) {
@@ -426,7 +482,7 @@
         count++;
         days |= 1 << day;
       }
-      const slack = (spreadDays ? dayCounts[days] : count) - group.remaining;
+      const slack = (spreadDays ? dayCounts[days] : count) - group.remaining / group.width;
       if (slack < 0) return null;
       if (slack < bestSlack || (slack === bestSlack && count < fewestSlots)) {
         selected = group;
@@ -461,7 +517,8 @@
         for (const group of pair.groups) {
           if (!group.remaining) continue;
           for (const slot of group.available) {
-            if (quota.slots.has(slot) && isFree(group, slot, spreadDays)) options.push({ group, slot });
+            if ((quota.slots.has(slot) || (group.width === 2 && quota.slots.has(slot+1))) &&
+                isFree(group, slot, spreadDays)) options.push({ group, slot });
           }
         }
         if (!best || options.length < best.length) best = options;
@@ -492,7 +549,7 @@
 
   function search(groups, constrained, spreadDays, deadline) {
     const occupancy = new Uint32Array(SLOT_COUNT);
-    const total = groups.reduce((sum, group) => sum + group.remaining, 0);
+    const total = groups.reduce((sum, group) => sum + group.remaining / group.width, 0);
     const stack = [];
     let choose = true;
     let steps = 0;
@@ -501,10 +558,10 @@
       if (choose) {
         if (stack.length === total) {
           if (constrained.every(pair => pair.minima.every(quota => quota.count >= quota.hours))) {
-            return { lessons: stack.map(({ active: { group: { req }, slot } }) => ({
+            return { lessons: stack.flatMap(({ active: { group: { req, width }, slot } }) => Array.from({length:width}, (_, offset) => ({
               requirementId: req.id, classId: req.classId, teacherId: req.teacherId,
-              subjectId: req.subjectId, slot
-            })).sort((a, b) => a.slot - b.slot) };
+              subjectId: req.subjectId, slot:slot + offset
+            }))).sort((a, b) => a.slot - b.slot) };
           }
         } else {
           const options = nextOptions(groups, constrained, spreadDays, occupancy);
@@ -517,6 +574,7 @@
       if (frame.active) {
         const { group, slot } = frame.active;
         place(group, slot, -1, occupancy);
+        if (group.width === 2) place(group, slot+1, -1, occupancy);
         // Identical weekly lessons are interchangeable. Skip permutations of a failed placement.
         group.excluded[slot] = 1;
         frame.active = null;
@@ -528,6 +586,7 @@
       }
       frame.active = frame.options[frame.index++];
       place(frame.active.group, frame.active.slot, 1, occupancy);
+      if (frame.active.group.width === 2) place(frame.active.group, frame.active.slot+1, 1, occupancy);
       choose = true;
     }
   }
@@ -557,5 +616,5 @@
     return { ok: false, message: '제한 시간 안에 시간표를 찾지 못했습니다. 다시 생성하거나 수업 조건을 조정해 주세요.' };
   }
 
-  globalThis.TimetableEngine = Object.freeze({ defaultModel, generate, validate, gradeOf, classesToAdd, fitsTimeRules, fitsRoomRules, DAYS, PERIODS });
+  globalThis.TimetableEngine = Object.freeze({ defaultModel, generate, validate, gradeOf, classesToAdd, fitsTimeRules, fitsRoomRules, fitsDistribution, DAYS, PERIODS });
 })();

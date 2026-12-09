@@ -207,3 +207,19 @@ button.metric:hover { border-color: #afa7d5; }
   .timetable td { height: 10mm; padding: 1mm; }.timetable thead th { height: 7mm; }.lesson { padding: 1mm 2mm; }.lesson-title { font-size: 9pt; }.lesson-meta { font-size: 8pt; margin-top: .4mm; }.lesson-title,.lesson-meta { white-space: normal; }
   .board-footer { border-top:0; padding: 2mm 0; }.slot-list { gap:.6mm; }
 }
+.school-term { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:0 0 18px; padding:14px 18px; border:1px solid #dddde9; border-radius:12px; background:#fff; color:#343458; }
+.school-term[hidden] { display:none; }
+.school-term label,.school-term span { font-size:.88rem; margin-left:8px; }
+.school-term select,.school-term button { font:inherit; padding:6px 12px; border:1px solid #c9c6de; border-radius:7px; background:white; }
+.school-term button { cursor:pointer; color:#fff; background:#484482; }
+.school-term button:disabled { opacity:.55; cursor:default; }
+.dated-impact { margin:.5rem 0; padding:.5rem .8rem; color:#765320; background:#fff5dc; border-radius:6px; font-size:.88rem; }
+@media print { .school-term { display:none; } }
+.hours-preview { border:0; border-radius:16px; padding:24px; max-height:80vh; width:min(650px,90vw); color:#35354d; }
+.hours-preview::backdrop { background:#17172d6b; }
+.hours-preview form { float:right; }
+.hours-preview h2 { margin-top:0; }
+.hours-preview table { border-collapse:collapse; width:100%; margin:12px 0; }
+.hours-preview th,.hours-preview td { text-align:left; padding:6px; border-bottom:1px solid #dddde9; }
+#preview-hours { background:white; color:#484482; }
+#release-timetable { background:white; color:#695958; }
