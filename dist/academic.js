@@ -481,26 +481,13 @@
   };
   $('plan-settings').onclick=()=>{if (!focusPeriodEditor()) settings();};
   $('annual-ranges').onclick=()=>openRanges('term1');
-  function schoolReport() {
-    const view=context(),report=AcademicSchoolReport.build(view);
-    for(const lower of [1,3,5]) {
-      const states=currentCohortGrades(lower).map(grade=>bandState(grade,view.plan));
-      report.tables.push(AcademicReport.threeYearTable(view.year,states));
-    }
-    for(const row of plan.grades) report.tables.push(...AcademicReport.curriculumTables(gradeContext(view,row)));
-    if (plan.schoolClasses?.length) {
-      report.tables.push(AcademicClassReport.overview(view),AcademicClassReport.resourceTable(view));
-      for (const cls of plan.schoolClasses) report.tables.push(AcademicClassReport.tables(view,gradeContext,cls)[0]);
-    }
-    return report;
-  }
   function exportOptions(view) {
     const tab=currentTab();
-    return {gradeContext,schoolReport,
+    return {gradeContext,
       bandStates:lower=>currentCohortGrades(lower).map(g=>bandState(g,view.plan)),
       classId:tab==='classes' ? document.querySelector('[data-class-picker]')?.value : null,
       grade:tab==='allocation' ? allocationGrade : detailGrade,
-      type:{calendar:'office8',report:'subjects',allocation:'office7',classes:'classes'}[tab]
+      type:{calendar:'schoolPlan',report:'subjects',allocation:'office7',classes:'classes'}[tab]
     };
   }
   function openExports() {

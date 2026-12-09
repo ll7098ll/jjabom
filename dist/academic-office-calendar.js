@@ -257,8 +257,8 @@
       widths, rows, office);
   }
 
-  function summaryTable(ctx) {
-    const records = [0,1,2].map(i => ctx.grades.map(g => {
+  function summaryTable(ctx, annualOnly = false) {
+    const records = (annualOnly ? [2] : [0,1,2]).map(i => ctx.grades.map(g => {
       const summary = ctx.school.byGradeId.get(g.id);
       return i < 2 ? summary.terms[i] : summary.annual;
     }));
@@ -268,10 +268,10 @@
     const headerRows = [[{text:'구분',rowSpan:2},different ? {text:'학년별 수업 일수',colSpan:grades.length} :
       {text:'수업 일수',rowSpan:2}, {text:'학년별 수업 시수',colSpan:grades.length}],
       cells(different ? [...grades,...grades] : grades)];
-    const rows = records.map((term,i) => [['1학기','2학기','계'][i], ...(different ? term : [term[0]]).map(s => s.schoolDays),
+    const rows = records.map((term,i) => [annualOnly ? '연간' : ['1학기','2학기','계'][i], ...(different ? term : [term[0]]).map(s => s.schoolDays),
       ...term.map(s => s.periods)]);
-    return table('학기별 수업 일수 및 시수', ctx.plan.year + '학년도 · 수업 일수(일), 수업 시수(차시)', headers,
-      [10,...headers.slice(1).map(() => 9)], rows, {headerRows,totalRows:[2],labelCols:[0],centerCols:[...headers.keys()].slice(1)});
+    return table((annualOnly ? '연간' : '학기별')+' 수업 일수 및 시수', ctx.plan.year + '학년도 · 수업 일수(일), 수업 시수(차시)', headers,
+      [10,...headers.slice(1).map(() => 9)], rows, {headerRows,totalRows:[rows.length-1],labelCols:[0],centerCols:[...headers.keys()].slice(1)});
   }
 
   function overview(view) { return overviewTables(data(view)); }
@@ -281,9 +281,11 @@
   }
   function schoolPlan(view) {
     const ctx = data(view);
-    return [...overviewTables(ctx).map(grid => {
+    const overview = overviewTables(ctx);
+    if (!ctx.events.length) overview.shift();
+    return [...overview.map(grid => {
       return {...grid,office:{...grid.office,banner:undefined,continuePage:false}};
-    }), ...ctx.terms.map((dates,i) => weeklyTable(ctx,dates,i+1,true)), summaryTable(ctx)];
+    }), ...ctx.terms.map((dates,i) => weeklyTable(ctx,dates,i+1,true)), summaryTable(ctx,true)];
   }
   function gradeWeeks(view, grade) {
     const ctx = data(view);

@@ -18,10 +18,7 @@
     location.replace('school.html?year=' + year);
     return;
   }
-  const exportFormats = {
-    hwpx: { name: '한글', create: data => globalThis.TimetableHwpx.create(data) },
-    xlsx: { name: '엑셀', create: data => globalThis.TimetableXlsx.create(data) }
-  };
+  const exportFormats = ['hwpx','xlsx'];
   const colors = new Set(['mint', 'blue', 'purple', 'amber', 'rose', 'teal']);
   const icons = {
     calendar: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M7 3v4m10-4v4M3 10h18m-13 4h2m3 0h2m-7 3h2"/>',
@@ -322,25 +319,25 @@
     const days = [...engine.DAYS, '토','일'].slice(0, dayCount).map((day, i) => weekStart
       ? day + '요일 ' + visits.shiftDate(weekStart, i).slice(5).replace('-', '/')
       : day + '요일');
-    function emptyTable(title, sheetName) {
+    function emptyTable(title, sheetName, group) {
       const periodCount = projection ? Math.max(model.periods,...projection.flat().map(item => item.day.lessons.length)) : model.periods;
       const rows = Array.from({ length: periodCount }, (_, p) => ({
         period: (p + 1) + '교시', cells: days.map(() => [])
       }));
-      return { title, sheetName, days, rows, count: 0, bookingCount: 0, allocationCount: 0, visitCount: 0, impacts: [], conflicts: [] };
+      return { title, sheetName, group, days, rows, count: 0, bookingCount: 0, allocationCount: 0, visitCount: 0, impacts: [], conflicts: [] };
     }
-    const all = scope.all ? emptyTable('전체 시간표', '전체 시간표') : null;
+    const all = scope.all ? emptyTable('전체 시간표', '전체 시간표', 'all') : null;
     const teacherTables = new Map(scope.teachers.map(id => {
       const name = teachers.get(id).name;
-      return [id, emptyTable(teacherViewLabel() + ' · ' + name, '교사 · ' + name)];
+      return [id, emptyTable(teacherViewLabel() + ' · ' + name, '교사 · ' + name, 'teachers')];
     }));
     const classTables = new Map(scope.classes.map(id => {
       const name = classes.get(id).name;
-      return [id, emptyTable('반별 시간표 · ' + name, '반 · ' + name)];
+      return [id, emptyTable('반별 시간표 · ' + name, '반 · ' + name, 'classes')];
     }));
     const roomTables = new Map(scope.rooms.map(id => {
       const name = rooms.get(id).name;
-      return [id, emptyTable('특별실별 시간표 · ' + name, '특별실 · ' + name)];
+      return [id, emptyTable('특별실별 시간표 · ' + name, '특별실 · ' + name, 'rooms')];
     }));
     const tables = [...(all ? [all] : []), ...teacherTables.values(), ...classTables.values(), ...roomTables.values()];
     function addEntry(table, slot, entry, day = Math.floor(slot / 8), period = slot % 8) {
@@ -484,9 +481,8 @@
   function updateOutputButtons() {
     const printDisabled = busy || !canViewSchedule();
     $('current-print').disabled = $('print').disabled = printDisabled;
-    for (const ext of Object.keys(exportFormats)) {
-      $('current-' + ext).disabled = $('download-' + ext).disabled = printDisabled || exporting;
-    }
+    $('download-timetables').disabled = printDisabled || exporting;
+    for (const ext of exportFormats) $('current-' + ext).disabled = printDisabled || exporting;
   }
 
   function conflictHelp() {
@@ -646,42 +642,88 @@
     renderTable();
   }
 
-  async function downloadTimetables(ext, currentOnly = false) {
-    if (busy || exporting || !canViewSchedule()) return;
+  function timetableFilename(title) {
+    return DocumentFiles.filename(title + (weekStart ? ' ('+weekStart+' 주간)' : ''));
+  }
+
+  async function downloadTimetables(ext, title, tables, separate = false, feedback = note) {
+    if (busy || exporting || !canViewSchedule() || !tables.length) return;
     exporting = true;
     updateOutputButtons();
     try {
-      const tables = currentOnly ? [visibleTable] : buildTables({
-        all: true,
-        teachers: model.teachers.map(teacher => teacher.id),
-        classes: model.classes.map(cls => cls.id),
-        rooms: (model.rooms || []).map(room => room.id)
-      });
-      const fileTitle = currentOnly ? tables[0].title : (profile ? year + '학년도 ' : '') + term + '학기 전담시간표 모음';
-      const title = fileTitle + (weekStart ? ' (' + weekStart + ' 주간)' : '');
-      const exportTables = tables.map(table => table.days.length === 5 ? table : {
-        ...table, headers: ['교시', ...table.days], rows: table.rows.map(row => [row.period, ...row.cells.map(entries =>
-          entries.map(entry => [entry.subject, entry.className, entry.teacher, entry.location].filter(Boolean).join(' · ')).join('\n'))]) });
-      if (tables[0]?.impacts.length) exportTables.push({title:'학사일정 변경 내역',sheetName:'학사일정 변경',headers:['변경된 수업'],rows:tables[0].impacts.map(message=>[message])});
-      const blob = await exportFormats[ext].create({ title, tables: exportTables });
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement('a');
-      link.href = url;
-      link.download = title.replace(/[<>:"/\\|?*]/g, '-') + '.' + ext;
-      link.hidden = true;
-      document.body.append(link);
-      try {
-        link.click();
-      } finally {
-        link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 60000);
-      }
+      const data = TimetableOutput.report(title,tables);
+      const blob = separate ? await DocumentFiles.zip(data,ext) : DocumentFiles.create(data,ext);
+      DocumentFiles.download(blob,title+(separate ? ' ('+ext+').zip' : '.'+ext));
     } catch {
-      note(exportFormats[ext].name + ' 파일을 만들지 못했습니다. 다시 다운로드해 주세요.');
+      feedback('시간표 파일을 만들지 못했습니다. 다시 다운로드해 주세요.');
     } finally {
       exporting = false;
       updateOutputButtons();
     }
+  }
+
+  function openTimetableExport() {
+    const dialog = $('timetable-export');
+    const scopes = [...dialog.querySelectorAll('[data-scope]')];
+    const includeEmpty = $('include-empty-timetables');
+    const sheet = $('timetable-export-sheet');
+    const format = $('timetable-export-format');
+    const error = $('timetable-export-error');
+    const single = $('save-timetable-single');
+    const selected = $('save-timetable-selection');
+    const zip = $('save-timetable-zip');
+    const all = buildTables({
+      all:true,teachers:model.teachers.map(teacher=>teacher.id),classes:model.classes.map(cls=>cls.id),
+      rooms:(model.rooms || []).map(room=>room.id)
+    });
+    const title = timetableFilename((profile ? year+'학년도 ' : '')+term+'학기 전담시간표 모음');
+    $('timetable-export-period').textContent = title+' · '+(profile?.schoolName || '학교 미연결')+
+      (weekStart ? '' : ' · 기본 주간표');
+    let tables = [];
+    error.textContent = '';
+
+    function showSheet() {
+      const table = tables[Number(sheet.value)];
+      AcademicReport.printData({tables:table ? [TimetableOutput.grid(table)] : []},$('timetable-export-preview'),escape);
+    }
+    function setButtons() {
+      const disabled = !tables.length || exporting;
+      single.disabled = selected.disabled = zip.disabled = disabled;
+      sheet.disabled = !tables.length;
+    }
+    function refresh() {
+      const groups = new Set(scopes.filter(input=>input.checked && !input.disabled).map(input=>input.value));
+      const previous = tables[Number(sheet.value)];
+      tables = all.filter(table=>groups.has(table.group) &&
+        (table.group==='all' || includeEmpty.checked || TimetableOutput.hasContent(table)));
+      sheet.replaceChildren(...tables.map((table,index)=>new Option(table.sheetName,index)));
+      if (tables.includes(previous)) sheet.value = String(tables.indexOf(previous));
+      $('timetable-export-count').textContent = tables.length ? '선택한 시간표 '+tables.length+'개' : '내보낼 시간표를 선택하세요.';
+      setButtons();
+      showSheet();
+    }
+    async function save(tables,title,separate=false) {
+      if (exporting) return;
+      error.textContent = '';
+      const writing = downloadTimetables(format.value,title,tables,separate,message=>{error.textContent=message;});
+      setButtons();
+      await writing;
+      setButtons();
+    }
+    for (const input of scopes) {
+      input.disabled = !all.some(table=>table.group===input.value);
+      input.onchange = refresh;
+    }
+    includeEmpty.onchange = refresh;
+    sheet.onchange = showSheet;
+    selected.onclick = () => save(tables,title);
+    single.onclick = () => {
+      const table = tables[Number(sheet.value)];
+      if (table) save([table],timetableFilename(table.title));
+    };
+    zip.onclick = () => save(tables,title,true);
+    refresh();
+    dialog.showModal();
   }
 
   function returnEditorFocus(dialog, opener) {
@@ -924,9 +966,9 @@
     $('board').classList.remove('print-ready');
     $('print-table').replaceChildren();
   });
-  for (const ext of Object.keys(exportFormats)) {
-    $('download-' + ext).addEventListener('click', () => downloadTimetables(ext));
-    $('current-' + ext).addEventListener('click', () => downloadTimetables(ext, true));
+  $('download-timetables').addEventListener('click',openTimetableExport);
+  for (const ext of exportFormats) {
+    $('current-' + ext).addEventListener('click', () => downloadTimetables(ext,timetableFilename(visibleTable.title),[visibleTable]));
   }
   $('open-menu').addEventListener('click', () => {
     document.body.classList.add('menu-open');

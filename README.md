@@ -1,74 +1,107 @@
+<div align="center">
+
+![짜봄 로고](docs/assets/banner.svg)
+
 # 짜봄
 
-![펼친 책 심벌과 짜봄 로고](docs/assets/banner.svg)
+**초등학교의 수업일을 정하고, 교과 시수를 맞추고, 전담시간표를 짜는 웹 앱**<br>
+*Academic Calendar, Curriculum Hours & Specialist Timetables for Korean Elementary Schools*
 
-짜봄은 초등학교 교무 담당자가 한 학년도의 수업을 편성하는 브라우저 앱입니다. 학교가 수업할 날을 정하고, 학년별로 교과 시간을 배당하고, 전담교사와 특별실을 배정합니다. 편성한 결과는 학년·학급 시수표와 날짜별 시간표에서 확인할 수 있습니다.
+[![GitHub Pages](https://img.shields.io/badge/Live-GitHub_Pages-A32A53?style=flat-square&logo=githubpages&logoColor=white)](https://ll7098ll.github.io/jjabom/)
+[![HWPX · XLSX](https://img.shields.io/badge/Export-HWPX_%C2%B7_XLSX-226859?style=flat-square)](docs/EXPORT_FORMS.md)
+[![검증 및 배포 상태](https://github.com/ll7098ll/jjabom/actions/workflows/pages.yml/badge.svg?branch=main)](https://github.com/ll7098ll/jjabom/actions/workflows/pages.yml)
 
-**[짜봄 열기](https://ll7098ll.github.io/jjabom/)** · [교사용 안내서](docs/USER_GUIDE.md) · [앱 소스 코드](dist/)
+[🌐 짜봄 열기](https://ll7098ll.github.io/jjabom/) · [✨ 핵심 기능](#features) · [🚀 빠른 시작](#quick-start) · [📄 출력 서식](docs/EXPORT_FORMS.md) · [📖 교사용 안내서](docs/USER_GUIDE.md)
 
-## 하려는 업무에서 시작하기
+</div>
 
-| 하려는 일 | 열 화면 | 확인할 결과 |
-| --- | --- | --- |
-| 새 학년도 준비 | [학교 기본정보](https://ll7098ll.github.io/jjabom/school.html) | 학년별 반 수, 요일별 마지막 교시와 주당 시수 |
-| 수업일과 행사 정하기 | [학사일정](https://ll7098ll.github.io/jjabom/academic.html#calendar) | 학기·방학, 휴업일, 학교·학년·학급 일정과 수업일수 |
-| 교과별 시간 정하기 | [교육과정 시간 배당](https://ll7098ll.github.io/jjabom/academic.html#allocation) | 학년군 2개년 교과 배당 |
-| 학교자율시간 추가 | [교과별 시수표](https://ll7098ll.github.io/jjabom/academic.html#report) | 3~6학년 과목·활동의 운영 학기, 관련 교과군과 배당 시수 |
-| 목표 시수와 맞는지 점검 | [교과별 시수표](https://ll7098ll.github.io/jjabom/academic.html#report) · [학급별 통합 시수](https://ll7098ll.github.io/jjabom/academic.html#classes) | 학기 목표와 편성의 차이, 반별로 달라진 날짜·교시 |
-| 전담 수업 배정 | [전담시간표](https://ll7098ll.github.io/jjabom/generator.html) | 교사별 학기 공통·개별 배정과 교사·반·특별실별 주간표 |
-| 강사 방문·학급 순환 수업 배정 | [기간·순환 수업 안내](docs/USER_GUIDE.md#visits) | 전담 수업을 피해 배정한 날짜·교시와 반별 차시 |
-| 특별실 빈 시간 배정 | [전담시간표 → 특별실 관리](https://ll7098ll.github.io/jjabom/generator.html) | 학년 공동 사용 시간, 개별 학급 사용 시간, 강당의 동시 사용 정원 |
-| 회의 자료와 교육청 서식 만들기 | [출력·내보내기](https://ll7098ll.github.io/jjabom/academic.html#export) | 학년별 시간 배당(자료 7), 학사일정·수업일수·시간 배당 계획(자료 8), 연간 교육과정 운영 계획(자료 9)의 한글·엑셀 파일과 인쇄물 |
-| 학교 교육계획서 작성 | [학교 교육계획서 출력 안내](docs/USER_GUIDE.md#school-plan) | 편성·운영 본문 묶음, 학기별 주별 운영표, 학년별 주간 시수 확보 계획, 시정표 등 선택 서식 5종 |
+---
 
-처음에는 학교 기본정보에서 학년도·학교명과 운영할 반·교시를 입력하고 **저장하고 학사일정 열기**를 누르세요. 전담교사와 특별실은 담당이 정해졌을 때 추가할 수 있습니다. 다음에 같은 브라우저로 홈을 열면 저장한 학교와 최근 작업으로 돌아갈 수 있습니다.
+<a id="features"></a>
 
-학교 기본정보를 수정한 뒤 홈으로 이동할 때는 **저장하고 이동**, **저장하지 않고 이동**, **취소** 중에서 고를 수 있습니다. 전담 편집창의 닫기·Esc는 변경 사항이 있으면 **계속 편집**과 **변경 버리고 닫기**를 먼저 보여 줍니다. 모바일에서는 학교 입력표를 좌우로 밀어 목·금요일과 주당 시수를 확인할 수 있습니다.
+## ✨ 핵심 기능
 
-## 한 반만 체험학습을 가는 날
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/icons/f2.svg" width="32" alt=""><br>
+      <strong>학사일정과 수업일수</strong><br>
+      개학·방학, 재량휴업일, 단축수업을 한 달력에 기록합니다. 한 반만 체험학습을 가는 날에는 해당 반과 교시를 지정해 수업일수와 교과 시수의 변화를 확인합니다.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/icons/f3.svg" width="32" alt=""><br>
+      <strong>학년군 시간 배당과 학급별 시수</strong><br>
+      같은 학생이 두 학년에 걸쳐 배울 교과 시간을 계획합니다. 학기별 목표와 편성 시수, 과목이 비어 있는 교시를 대조하고 3~6학년 학교자율시간을 배당합니다.
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/assets/icons/f1.svg" width="32" alt=""><br>
+      <strong>전담교사·학급·특별실 시간표</strong><br>
+      교사별 담당 반과 주당 시수, 수업이 어려운 시간을 입력해 주간표를 생성합니다. 방문 강사의 순환 수업을 배치하고 강당 등 특별실의 빈 시간도 학년이나 반에 배정합니다.
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/assets/icons/f4.svg" width="32" alt=""><br>
+      <strong>교육계획서와 배부용 시간표</strong><br>
+      학교 교육계획서 본문, 교육청 자료 7·8·9, 교사·반·특별실별 시간표를 한글(HWPX)이나 엑셀(XLSX)로 받습니다. 여러 표를 한 파일로 묶거나 표마다 파일을 나눠 ZIP으로 받을 수 있습니다.
+    </td>
+  </tr>
+</table>
 
-4학년 2반이 4월 8일 2교시 과학 수업 대신 생태 체험을 가는 예입니다. 담임과 전담교사에게 어떤 표를 전달할지까지 한 흐름으로 확인할 수 있습니다.
+<a id="quick-start"></a>
 
-1. **학사일정**에서 날짜를 열고 행사의 적용 범위를 **학급 선택**으로 정합니다. 4학년 2반과 해당 교시를 고르고 대체 과목을 창의적 체험활동으로 지정합니다.
-2. **적용 미리보기**에서 과학이 1차시 줄고 창의적 체험활동이 1차시 늘어나는지 확인한 뒤 저장합니다. 같은 날짜의 **학급별 변경**에서 4학년 2반을 열면 반별 합계를 확인할 수 있습니다.
-3. **학급별 통합 시수 → 내보내기**에서 그 반과 학기를 골라 시수표를 받습니다. 해당 주의 전담 수업표가 필요하면 **전담시간표 → 날짜별 시간표**에서 주와 반을 고르고 **현재 표 출력**을 사용합니다.
+## 🚀 빠른 시작
 
-![학사일정에 학년별 수업일수와 연간 행사를 표시한 예시](docs/assets/academic-calendar.png)
+1. **학교 기본정보**에서 학년도, 학교명, 학년별 반 수와 요일별 마지막 교시를 입력하고 **저장하고 학사일정 열기**를 누릅니다. [학교 기본정보 열기](https://ll7098ll.github.io/jjabom/school.html)
+2. **학사일정**에서 학기·방학·행사를 정하고, **교육과정 시간 배당**에서 학년군의 두 학년도 교과 시수를 입력합니다. [학사일정](https://ll7098ll.github.io/jjabom/academic.html#calendar) · [교육과정 시간 배당](https://ll7098ll.github.io/jjabom/academic.html#allocation)
+3. **전담시간표**에서 교사별 담당 수업을 입력한 뒤 **시간표 생성 → 학기 시수 미리보기 → 학사일정에 적용**을 누릅니다. 이제 **학급별 통합 시수**에서 해당 반의 전담 수업과 날짜별 변경 내역을 함께 확인할 수 있습니다. [전담시간표](https://ll7098ll.github.io/jjabom/generator.html) · [학급별 통합 시수](https://ll7098ll.github.io/jjabom/academic.html#classes)
 
-**전담시간표 → 교사·담당 수업**에서 교사별 담당 반·과목·주당 시수를 입력합니다. 두 학기에 같은 수업을 맡으면 **1·2학기 공통**을 사용하세요. 1학기에는 3학년 영어, 2학기에는 4학년 과학을 맡는 교사라면 **학기별로 다르게**를 선택해 각 학기의 수업을 입력합니다. 한 학기에만 맡는 경우 다른 학기는 비워 둘 수 있습니다. [교사별 배정 방법](docs/USER_GUIDE.md#specialist)
+학교 자료는 작업한 브라우저에 저장됩니다. 다음 담당자에게 편성을 넘길 때는 **학교 기본정보 → 기존 자료 가져오기와 백업 → 학년도 백업 저장**에서 JSON 파일을 받으세요. [백업·복원 안내](docs/BACKUP_AND_RESTORE.md)
 
-학교에 연결한 시간표는 각 학기에서 **시간표 생성 → 학기 시수 미리보기 → 학사일정에 적용** 순서로 반별 시수에 반영합니다. 초안을 다시 편집할 때는 마지막 적용본도 따로 확인할 수 있습니다.
+## 🔄 학사일정과 시간표가 만나는 지점
 
-교과별 시수표의 **미배정 교시**는 교과가 정해지지 않은 수업 칸입니다. 학년 공통 과목은 **출력·내보내기 → 학년별 주간 시수 확보 계획 → 학년 교과 배정 입력**에서 적용 시작일과 함께 정할 수 있습니다. 전담 수업이나 날짜별 행사 수업은 교과별 시수표의 **전담 수업 배정·적용** 또는 **학사일정에 수업 등록**으로 이어서 작업하세요. 출력한 표에 **잠정 자료**가 표시되면 부제에 적힌 방학 기간을 확인하세요.
+```mermaid
+flowchart TD
+    A[학교 기본정보] --> B[학사일정과 운영 교시]
+    A --> C[학기별 전담시간표]
+    B --> D[학급별 통합 시수]
+    C -->|학사일정에 적용| D
+    C --> E[교사·반·특별실별 시간표]
+    B --> F[학교 교육계획서]
+    G[학년군 교과 시간 배당] --> F
+```
 
-![교시별로 여러 반의 수업을 함께 보여 주는 전담 주간표 예시](docs/assets/weekly-timetable.png)
+예를 들어 4학년 2반이 수요일 2교시 과학 대신 생태 체험을 간다면, 달력에서 그 반의 2교시를 창의적 체험활동으로 지정합니다. **적용 미리보기**에서 과학 1차시가 줄고 창체 1차시가 늘어나는지 확인한 뒤 저장합니다. 담임에게는 해당 반의 시수표를, 전담교사에게는 해당 주의 날짜별 시간표를 전달할 수 있습니다. [교사용 안내서](docs/USER_GUIDE.md)
 
-## 전담 수업 뒤에 특별실이 빌 때
+| 학사일정 | 전담 주간표 |
+| --- | --- |
+| ![학년별 수업일수와 행사를 표시한 연간 달력](docs/assets/academic-calendar.png) | ![요일과 교시별로 동시 수업을 표시한 전담시간표](docs/assets/weekly-timetable.png) |
 
-**전담시간표 → 특별실 관리 → 빈 시간 배정**에서 학년이나 반을 고르면 배정 가능한 요일·교시가 표시됩니다. 예를 들어 강당의 **한 교시 최대 학급 수**가 2이고 전담 체육 수업 한 반이 들어 있으면, 남은 한 자리를 **3학년 공동 사용**이나 **3학년 1반**에 배정할 수 있습니다. 학년 공동 사용은 해당 학년의 한 반이 이용할 자리입니다.
+## 📄 필요한 표 내려받기
 
-전담·기간·순환 수업을 합쳐 같은 교시에 담당자는 한 반만 맡고 한 반은 한 수업만 받습니다. 특별실 배정 뒤 방문 수업이 추가되면 그 날짜에는 방문 수업이 우선하고, 겹친 특별실 배정에는 날짜·교시와 사유가 표시됩니다. [교사·특별실 배정 안내](docs/USER_GUIDE.md#specialist)
+| 필요한 자료 | 짜봄에서 고를 항목 |
+| --- | --- |
+| 교육계획서에 붙일 1학기 운영표 | **학사일정 → 내보내기 → 학기별 주별 운영표**에서 대상을 **1학기**로 선택 |
+| 교육계획서 본문과 학교별 서식 | **학교 교육과정 편성·운영 본문 묶음 → 작성한 선택 서식 포함**에서 표와 순서를 선택. 시정표·창체·행사·범교과·학교자율시간 중 작성한 자료를 함께 수록 |
+| 담임들에게 배부할 반별 시간표 | **전담시간표 → 시간표 전체 받기**에서 반별 표와 파일 형식을 선택. **표별 파일 ZIP**으로 받으면 반마다 파일이 생김 |
 
-## 학교 자료 보관과 인수인계
+[출력·내보내기 열기](https://ll7098ll.github.io/jjabom/academic.html#export) · [전체 출력 서식 목록](docs/EXPORT_FORMS.md)
 
-학교 정보와 편성 자료는 입력한 브라우저에 저장됩니다. 교무실 컴퓨터를 바꾸거나 업무를 인계할 때는 **학교 기본정보 → 기존 자료 가져오기와 백업 → 학년도 백업 저장**으로 JSON 파일을 받으세요. 새 기기에서 파일을 불러오면 복원할 학년도와 교체할 자료를 먼저 확인할 수 있습니다. [백업·복원 안내](docs/BACKUP_AND_RESTORE.md) · [개인정보 처리방침](https://ll7098ll.github.io/jjabom/privacy.html)
+## 🛠️ 로컬 실행과 저장소 구성
 
-## 코드와 문서
-
-앱의 HTML·CSS·JavaScript는 [dist](dist/)에 있습니다. 저장소 루트에서 다음 명령을 실행하면 같은 화면을 로컬에서 열 수 있습니다. [로컬 앱 열기](http://127.0.0.1:8000/)
+저장소 루트에서 다음 명령을 실행하고 [로컬 앱](http://127.0.0.1:8000/)을 엽니다.
 
 ```sh
 python -m http.server 8000 --bind 127.0.0.1 --directory dist
 ```
 
-| 찾아볼 내용 | 문서 |
+| 위치 | 내용 |
 | --- | --- |
-| 처음 입력할 항목, 학기 중 변경, 출력과 문제 해결 | [교사용 안내서](docs/USER_GUIDE.md) |
-| 학년도 이동, 전년도 설정 복사, 백업에서 복원 | [학년도 자료 인수인계](docs/BACKUP_AND_RESTORE.md) |
-| 화면별 역할, 짜봄 로고 파일, 모바일·키보드 동작 | [화면과 브랜드 가이드](docs/UI_UX_PLAN.md) |
-| 수업일수, 학년군 시간 배당, 교과 시수 계산 | [학사일정·시수 계산 설계](docs/ACADEMIC_PLANNER_PLAN.md) |
-| 학교 교육계획서에 넣을 표, 시수의 출처와 검증 방법 | [초등학교 교육계획서 서식](docs/ELEMENTARY_SCHOOL_PLAN_FORMS.md) |
-| 학교·학급·전담 편성안의 연결과 적용 시점 | [통합 편성 설계](docs/INTEGRATED_PLANNER_PLAN.md) |
-| 로컬 실행, 소스 구조, 테스트와 배포 절차 | [개발 안내서](docs/DEVELOPMENT.md) · [GitHub Actions 배포 기록](https://github.com/ll7098ll/jjabom/actions/workflows/pages.yml) |
+| [dist/](dist/) | 브라우저에서 실행하는 HTML·CSS·JavaScript. GitHub Pages에 게시되는 파일 |
+| [tests/](tests/) | Node.js 편성·시수 테스트, Python 문서 출력·공개 화면 테스트 |
+| [docs/](docs/) | 교사용 안내서, 출력 서식, 백업·복원과 개발 문서 |
+| [pages.yml](.github/workflows/pages.yml) | `main`의 테스트가 통과하면 `dist/`를 GitHub Pages에 배포하는 워크플로 |
 
-사용 중 문의는 이메일로 보낼 수 있습니다. [ll7098ll@bonggokcho.com](mailto:ll7098ll@bonggokcho.com)
+[개발 안내서](docs/DEVELOPMENT.md) · [학사일정·시수 계산](docs/ACADEMIC_PLANNER_PLAN.md) · [통합 편성 설계](docs/INTEGRATED_PLANNER_PLAN.md) · [교육계획서 서식 설계](docs/ELEMENTARY_SCHOOL_PLAN_FORMS.md) · [화면과 브랜드](docs/UI_UX_PLAN.md)
+
+[개인정보 처리방침](https://ll7098ll.github.io/jjabom/privacy.html) · [문의 메일](mailto:ll7098ll@bonggokcho.com)

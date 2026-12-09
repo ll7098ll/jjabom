@@ -7,7 +7,8 @@
     curriculum:['경기도교육청 학년군 시수 배당 예시','https://www.goe.go.kr/resource/goe/na/bbs_2675/2025/12/f54a3f12-2fbe-4fba-9013-646df1a199a9.pdf#page=15']
   };
 
-  const cleanName=name=>name.replace(/[<>:"/\\|?*\u0000-\u001F]/g,'_').trim().slice(0,140);
+  const files = globalThis.DocumentFiles || require('./document-files.js');
+  const cleanName = files.filename;
 
   function statusNote(plan, term) {
     const flow = AcademicPeriods.flow(plan);
@@ -25,7 +26,7 @@
     const T=AcademicExportTables, R=AcademicReport;
     const grades=view.plan.grades;
     const detail=row=>gradeContext(view,row);
-    const file=(value,label,title,build,inBundle=true)=>({value:String(value),label,title:view.year+'학년도 '+title,build,inBundle});
+    const file=(value,label,title,build)=>({value:String(value),label,title:view.year+'학년도 '+title,build});
     const school=(title,build)=>[file('school','전교',title,build)];
     const byGrade=(title,build,rows=grades)=>rows.map(row=>file(row.grade,row.name,row.name+' '+title,term=>build(detail(row),term)));
     const item=(id,label,guide,targets)=>({id,label,guide:guides[guide],targets});
@@ -35,7 +36,7 @@
     const adjustments=periods.map((e,i)=>file(e.id,e.start+' ~ '+(e.end || e.start)+' · '+e.title,
       '조정기·단축기 '+String(i+1)+' '+e.start+' '+e.title,()=>T.adjustments(view,e.id)));
     if(!adjustments.length) adjustments.push(file('','작성용 빈 서식','조정기·단축기 작성용 서식',()=>T.adjustments(view)));
-    else if(adjustments.length>1) adjustments.unshift(file('','등록 기간 전체','조정기·단축기 전체',()=>T.adjustments(view),false));
+    else if(adjustments.length>1) adjustments.unshift(file('','등록 기간 전체','조정기·단축기 전체',()=>T.adjustments(view)));
     const weekly=[file('','연간 전체','학년별 주간 시수',()=>T.weekly(view))];
     const bounds=view.E.bounds(view.year);
     for(let monday=view.E.mondayOf(bounds.start);monday<=bounds.end;monday=AcademicPeriods.offset(monday,7)) {
@@ -43,7 +44,7 @@
       const last=AcademicPeriods.offset(monday,6);
       const end=last>bounds.end ? bounds.end : last;
       const week=monday;
-      weekly.push(file(week,start+' ~ '+end,'학년별 주간 시수 '+start,()=>T.weekly(view,week),false));
+      weekly.push(file(week,start+' ~ '+end,'학년별 주간 시수 '+start,()=>T.weekly(view,week)));
     }
     const allocations=[1,3,5].map(lower=>{
       const label=lower+'~'+(lower+1)+'학년군';
@@ -72,9 +73,10 @@
       office:{orientation:'portrait',...grid.office,standalone:true}});
     const planTitle = '학교 교육과정 편성·운영 본문';
     const schoolPlan = (extras = []) => {
-      const {structure,standards,cohort} = AcademicOfficeAllocation;
-      const [first,...rest] = [structure(view.year),standards(view.year),
-        ...[1,3,5].flatMap(lower=>bandStates(lower).map(state=>cohort(state,view.year))),
+      const {structure,cohort} = AcademicOfficeAllocation;
+      const [first,...rest] = [structure(view.year),
+        ...[1,3,5].flatMap(lower=>bandStates(lower).map(state=>cohort(state,view.year))
+          .sort((a,b)=>a.title.localeCompare(b.title,'ko'))),
         ...AcademicOfficeCalendar.schoolPlan({...view,schoolName:''})];
       const prefix = view.schoolName ? view.schoolName+' · ' : '';
       return [forSchoolPlan(first),...rest.map(grid=>forSchoolPlan(grid,false)),
@@ -90,16 +92,23 @@
       ['cross','범교과 학습 주제별 시수 확보 계획',()=>AcademicPlanForms.cross(view)],
       ['autonomy','학교자율시간 운영 계획',()=>AcademicPlanForms.autonomy(view,grades.filter(row=>row.grade>=3).map(detail))]
     ].map(([id,label,build]) => ({...item('plan-'+id,label,'curriculum',school(label,()=>[build()])),editor:id}));
-    const firstTerm = {...school('1학기 주별 교육과정 운영표',()=>[AcademicOfficeCalendar.termPlan(view)])[0],term:1};
+    function filledSupplementary() {
+      return supplementary.flatMap(doc=>{
+        const [grid] = doc.targets[0].build();
+        if (doc.editor==='events') grid.rows = grid.rows.filter(row=>row[3] || row[4]);
+        const hasContent = doc.editor==='creative' ? grid.rows.some(row=>row[2]) :
+          grid.rows.some(row=>row.some(cell=>cell!=='' && cell!=null));
+        return hasContent ? [grid] : [];
+      });
+    }
     return [
       item('schoolPlan',planTitle+' 묶음','curriculum',[
+        file('all','작성한 선택 서식 포함',planTitle,()=>schoolPlan(filledSupplementary())),
         file('school','공통 본문',planTitle,()=>schoolPlan()),
-        file('all','선택 서식 포함',planTitle+' 전체',()=>schoolPlan(supplementary.map(doc=>doc.targets[0].build()[0])),false)
       ]),
-      item('firstTermPlan','1학기 주별 운영표 (학교 교육계획서용)','hours',
-        [firstTerm]),
-      item('secondTermPlan','2학기 주별 운영표 (학교 교육계획서용)','hours',
-        school('2학기 주별 교육과정 운영표',()=>[AcademicOfficeCalendar.termPlan(view,2)])),
+      item('termPlan','학기별 주별 운영표 (학교 교육계획서용)','hours',
+        [1,2].map(term=>({...file(term,term+'학기',term+'학기 주별 교육과정 운영표',
+          ()=>[AcademicOfficeCalendar.termPlan(view,term)]),term}))),
       {...item('gradeWeeklyPlan','학년별 주간 시수 확보 계획','hours',
         grades.map(row=>file(row.grade,row.name,row.name+' 주간 시수 확보 계획',term=>AcademicPlanForms.weekly(view,row.grade,term)))),editor:'weekly'},
       ...supplementary,
@@ -111,7 +120,7 @@
         file('school','전교 학급 비교','학급별 통합 시수',()=>{
           if (!view.plan.schoolClasses?.length) throw new Error('학교 기본정보에서 학급을 먼저 등록하세요.');
           return [AcademicClassReport.overview(view),AcademicClassReport.resourceTable(view)];
-        },Boolean(view.plan.schoolClasses?.length)),
+        }),
         ...(view.plan.schoolClasses || []).map(cls=>file(cls.id,cls.name,cls.name+' 통합 시수',term=>
           term == null ? AcademicClassReport.tables(view,gradeContext,cls) : [AcademicClassReport.periodSubjects(view,gradeContext,cls,term)]))
       ]),
@@ -150,34 +159,21 @@
     AcademicReport.downloadData({title:cleanName(title),tables:tables.map(officeStyle)},'hwpx');
   }
 
-  async function bundle(items,year) {
-    const files=[];
-    for(const item of items) {
-      for(const target of item.targets.filter(t=>t.inBundle)) {
-        const data=report(target);
-        const blob=TimetableHwpx.create(data);
-        files.push([item.label+'/'+data.title+'.hwpx',new Uint8Array(await blob.arrayBuffer())]);
-      }
-    }
-    const zip=TimetableZip.create(files,'application/zip');
-    AcademicReport.downloadBlob(zip,year+'학년도 자료별 한글 파일.zip');
-  }
-
   let preview = null;
 
-  function listDocuments(view, {gradeContext,bandStates,schoolReport}) {
+  function listDocuments(view, {gradeContext,bandStates}) {
     const items = catalog(view,gradeContext,bandStates);
     const subjects = items.find(item => item.id === 'subjects');
     const gradeTargets = [...subjects.targets];
     subjects.targets.unshift({value:'school',label:'전체 학년',title:view.year+'학년도 전체 학년 '+subjects.label,
-      build:term=>gradeTargets.flatMap(target=>target.build(term)),inBundle:false});
-    const combined = {id:'combined',label:'전교 통합본',targets:[{value:'school',label:'전교',title:view.year+'학년도 전교 통합본',
-      build:()=>schoolReport().tables,inBundle:false}]};
-    return [...items,combined].map(doc => ({...doc, targets:doc.targets.map(target => ({...target,
+      build:term=>gradeTargets.flatMap(target=>target.build(term))});
+    return items.map(doc => ({...doc, targets:doc.targets.map(target => ({...target,
       build:term => withPlanStatus(target.build(term), view.plan, target.term ?? term)}))}));
   }
 
-  function defaultTarget(doc, {grade,classId}) {
+  function defaultTarget(doc, {grade,classId,term,target}) {
+    if (target) return doc.targets.find(item=>item.value===String(target)) || doc.targets[0];
+    if (doc.id==='termPlan') return doc.targets[term===2 ? 1 : 0];
     let value = grade;
     if (doc.id === 'classes') value = classId;
     if ((doc.id === 'allocation' || doc.id === 'office7') && grade) value = grade % 2 ? grade : grade-1;
@@ -197,9 +193,15 @@
 
   function open(view, options) {
     const documents = listDocuments(view,options);
+    const groups = [
+      ['학교 교육계획서',doc=>doc.id==='schoolPlan' || doc.id==='termPlan' || doc.editor],
+      ['교육청 참고 서식',doc=>doc.id.startsWith('office')],
+      ['편성·운영 확인 자료',doc=>!doc.editor && !['schoolPlan','termPlan'].includes(doc.id) && !doc.id.startsWith('office')]
+    ];
     const body = view.modal('출력·내보내기',`<form class="ae-export-form">
       <p class="note-line" data-plan-status hidden></p>
-      <div class="ae-filters"><label>자료<select name="document">${documents.map(item=>view.option(item.id,item.label,item.id===options.type)).join('')}</select></label>
+      <div class="ae-filters"><label>자료<select name="document">${groups.map(([label,match])=>'<optgroup label="'+label+'">'+
+        documents.filter(match).map(item=>view.option(item.id,item.label,item.id===options.type)).join('')+'</optgroup>').join('')}</select></label>
       <label>대상<select name="target"></select></label><label data-period hidden>기간<select name="period">
       <option value="all">연간·두 학기 전체</option><option value="0">연간 합계</option><option value="1">1학기</option><option value="2">2학기</option></select></label></div>
       <button class="outline-btn" type="button" data-edit-plan-form hidden>학교 자료 입력</button>
@@ -214,13 +216,13 @@
             <button class="outline-btn" type="button" data-table-down>미리보기 표를 아래로</button>
           </div>
         </div></details>
-      <div class="ae-download"><button class="primary-btn" type="submit">한글 (.hwpx)</button>
-      <button class="outline-btn" type="button" data-single-hwpx hidden>이 표만 한글로 저장</button>
-      <button class="outline-btn" type="button" data-selected-xlsx>엑셀 (.xlsx)</button>
+      <div class="ae-download"><label>파일 형식 <select name="format"><option value="hwpx">한글 (.hwpx)</option><option value="xlsx">엑셀 (.xlsx)</option></select></label>
+      <button class="primary-btn" type="submit">선택한 표 받기</button>
+      <button class="outline-btn" type="button" data-single-file hidden>이 표만 받기</button>
+      <button class="outline-btn" type="button" data-bundle>표별 파일 ZIP</button>
       <button class="outline-btn" type="button" data-print>선택한 자료 인쇄</button></div>
       <p class="error" role="alert" data-error></p>
-      <details class="ae-additional"><summary>일괄 다운로드 및 참고 서식</summary>
-      <button class="outline-btn" type="button" data-bundle>자료별 한글 파일 모음 (.zip)</button>
+      <details class="ae-additional" data-reference><summary>참고 서식</summary>
       <a data-guide target="_blank" rel="noopener"></a></details></form>`);
     const form = body.querySelector('form');
     const picker = form.elements.namedItem('document'), targets = form.elements.target;
@@ -231,7 +233,10 @@
     const ordering = tableSelection.querySelector('.ae-order-controls');
     const editor = form.querySelector('[data-plan-editor]');
     const edit = form.querySelector('[data-edit-plan-form]');
-    const single = form.querySelector('[data-single-hwpx]');
+    const single = form.querySelector('[data-single-file]');
+    const format = form.elements.format;
+    const bundleButton = form.querySelector('[data-bundle]');
+    let bundling = false;
     const item = () => documents.find(doc=>doc.id===picker.value);
     let selectedReport;
     period.value = String(view.reportTerm ?? 0);
@@ -248,6 +253,10 @@
     function refreshPreview() {
       const target = item().targets.find(t=>t.value===targets.value);
       const withPeriod = hasPeriod(item(),target);
+      const selectedTerm = withPeriod && period.value!=='all' ? Number(period.value) : undefined;
+      const status = form.querySelector('[data-plan-status]');
+      status.textContent = statusNote(view.plan,target.term ?? selectedTerm);
+      status.hidden = !status.textContent;
       period.querySelector('option[value="0"]').hidden = item().id === 'gradeWeeklyPlan';
       if (item().id === 'gradeWeeklyPlan' && period.value === '0') period.value = 'all';
       form.querySelector('[data-period]').hidden = !withPeriod;
@@ -272,7 +281,9 @@
       if (!selectedReport) return null;
       const tables = tableSelection.hidden ? selectedReport.tables :
         [...choices.querySelectorAll('input:checked')].map(input=>selectedReport.tables[Number(input.value)]);
-      return tables.length ? {...selectedReport,tables} : null;
+      if (!tables.length) return null;
+      const [first,...rest] = tables;
+      return {...selectedReport,tables:[individualTable(first),...rest]};
     }
     function updateSelection() {
       const selection = selectedTables();
@@ -280,6 +291,7 @@
         selectedReport.title+' · 선택한 표 '+(selection?.tables.length || 0)+'개' : '';
       for (const button of form.querySelectorAll('.ae-download button')) button.disabled = !selection;
       single.disabled = !selectedReport;
+      bundleButton.disabled = !selection || bundling;
     }
     function changeDocument() {
       const doc = item();
@@ -287,13 +299,10 @@
       editor.replaceChildren();
       edit.hidden = !doc.editor;
       edit.textContent = doc.editor==='weekly' ? '학년 교과 배정 입력' : '학교 자료 입력';
-      const status = form.querySelector('[data-plan-status]');
-      status.textContent = statusNote(view.plan, doc.id === 'firstTermPlan' ? 1 : undefined);
-      status.hidden = !status.textContent;
       const initial = defaultTarget(doc,options);
       targets.innerHTML = doc.targets.map(t=>view.option(t.value,t.label,t===initial)).join('');
       const guide = form.querySelector('[data-guide]');
-      guide.hidden = !doc.guide;
+      form.querySelector('[data-reference]').hidden = !doc.guide;
       if (doc.guide) { guide.textContent=doc.guide[0]; guide.href=doc.guide[1]; }
       refreshPreview();
     }
@@ -329,28 +338,36 @@
       try { AcademicReport.downloadData(data,format); view.notify('선택한 자료를 내보냈습니다.'); }
       catch { error.textContent='파일을 만들지 못했습니다. 자료와 대상을 확인해 주세요.'; }
     }
-    form.onsubmit = event=>{event.preventDefault();download('hwpx');};
+    form.onsubmit = event=>{event.preventDefault();download(format.value);};
     editor.onkeydown = event => {
       if (event.key === 'Enter' && event.target.matches('input')) {
         event.preventDefault();
         editor.querySelector('[data-add-detail]')?.click();
       }
     };
-    single.onclick = () => {
-      const table = selectedReport?.tables[Number(sheet.value)];
-      if (!table) return;
+    function individualTable(table) {
       const subtitle = item().id==='schoolPlan' && view.schoolName && !table.subtitle?.startsWith(view.schoolName) ?
         [view.schoolName,table.subtitle].filter(Boolean).join(' · ') : table.subtitle;
-      download('hwpx',{title:cleanName(view.year+'학년도 '+table.title),tables:[{...table,subtitle}]});
+      return {...table,subtitle};
+    }
+    single.onclick = () => {
+      const table = selectedReport?.tables[Number(sheet.value)];
+      if (table) download(format.value,{title:cleanName(view.year+'학년도 '+table.title),tables:[individualTable(table)]});
     };
-    form.querySelector('[data-selected-xlsx]').onclick = ()=>download('xlsx');
     form.querySelector('[data-print]').onclick = ()=>window.print();
-    const bundleButton = form.querySelector('[data-bundle]');
     bundleButton.onclick = async()=>{
-      bundleButton.disabled=true;bundleButton.textContent='파일 모으는 중…';error.textContent='';
-      try {await bundle(documents,view.year);view.notify('개별 한글 파일을 ZIP으로 모았습니다.');}
-      catch {error.textContent='한글 파일 모음을 만들지 못했습니다. 다시 시도해 주세요.';}
-      finally {bundleButton.disabled=false;bundleButton.textContent='자료별 한글 파일 모음 (.zip)';}
+      const data = selectedTables();
+      if (!data || bundling) return;
+      const ext = format.value;
+      bundling = true;
+      updateSelection();
+      bundleButton.textContent='파일 모으는 중…';
+      error.textContent='';
+      try {
+        files.download(await files.zip({...data,tables:data.tables.map(individualTable)},ext),data.title+' ('+ext+').zip');
+        view.notify('선택한 표를 ZIP 파일로 받았습니다.');
+      } catch {error.textContent='파일 모음을 만들지 못했습니다. 다시 시도해 주세요.';}
+      finally {bundling=false;bundleButton.textContent='표별 파일 ZIP';updateSelection();}
     };
     const dialog = form.closest('dialog');
     const session = {form,dialog,report:selectedTables};

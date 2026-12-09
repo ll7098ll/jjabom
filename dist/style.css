@@ -159,8 +159,7 @@ button.metric:hover { border-color: var(--brand-ink); }
   .breadcrumb { grid-area: 1 / 1 / 2 / 3; padding-right: 55px; }
   .output-actions { display: contents; }
   #print { grid-area: 1 / 2; justify-self: end; }
-  #download-hwpx { grid-area: 2 / 1; }
-  #download-xlsx { grid-area: 2 / 2; }
+  #download-timetables { grid-area: 2 / 1 / 3 / 3; }
   .output-actions .download-btn { justify-content: center; min-height: 36px; }
   .output-actions button { gap: 4px; padding-inline: 6px; font-size: .82rem; }
 }

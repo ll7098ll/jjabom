@@ -136,7 +136,7 @@ test('학교 교육계획서용 한글 자료에는 선택한 1학기 주간표�
   view.schoolName = '예시초등학교';
   view.plan.events.push({id:'spring-sat',type:'open',start:'2027-04-10',scope:'grade',target:3,title:'토요 체험'});
   view.school = S.summary(view.plan);
-  const report = AcademicExports.printReport(view,{type:'firstTermPlan'});
+  const report = AcademicExports.printReport(view,{type:'termPlan'});
   assert.equal(report.tables.length,1);
   const [table] = report.tables;
   assert.match(table.subtitle,/예시초등학교.*2027학년도/);
@@ -159,7 +159,7 @@ test('학교 교육계획서용 한글 자료에는 선택한 1학기 주간표�
   assert.equal(Layout.grid(table).body.at(-1)[0].colSpan,table.headers.indexOf('수업 일수'));
   view.plan.events = [];
   view.school = S.summary(view.plan);
-  const [plain] = AcademicExports.printReport(view,{type:'firstTermPlan'}).tables;
+  const [plain] = AcademicExports.printReport(view,{type:'termPlan'}).tables;
   assert.match(plain.subtitle,/잠정 자료.*여름방학/);
   assert.doesNotMatch(plain.subtitle,/겨울방학/);
   assert.equal(plain.office.orientation,'portrait');

@@ -7,6 +7,7 @@
 .academic .ae-preview-head label { display: flex; align-items: center; gap: 7px; max-width: 100%; white-space: nowrap; }
 .ae-preview-head select { min-width: 0; }
 .ae-preview [data-file-name] { margin: 5px 0 10px; color: var(--jb-muted); font-size: .86rem; }
+.ae-download > label { display: flex; align-items: center; gap: 6px; }
 .ae-proof { max-height: min(34dvh, 320px); overflow: auto; background: white; border: 1px solid var(--jb-line); border-radius: 5px; }
 .ae-proof:empty { display: none; }
 .ae-proof .print-section { padding: 12px; }

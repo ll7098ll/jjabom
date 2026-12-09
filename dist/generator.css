@@ -51,7 +51,16 @@
 .conflict-state summary { cursor: pointer; color: #66364a; }
 .dated-impact.dated-conflict { color: #8b2440; background: #fff1f3; }
 #print-table { display: none; }
-.hours-preview h2 { font-size: 1.25rem; }
+.hours-preview h2, .timetable-export h2 { font-size: 1.25rem; }
+.timetable-export { width:min(780px,94vw); max-height:91dvh; padding:20px; border:1px solid var(--jb-line); border-radius:12px; }
+.timetable-export::backdrop { background:var(--jb-overlay,rgb(35 35 42 / .42)); }
+.timetable-export form { float:right; }
+.timetable-export fieldset { display:flex; flex-wrap:wrap; gap:6px 14px; padding:8px 10px; border:1px solid var(--jb-line); margin:0 0 12px; }
+.timetable-export :is(.ae-preview-head,.ae-download) select { max-width:min(45vw,310px); padding:5px; }
+.timetable-export .ae-download { margin-top:12px; display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.timetable-export .ae-download button { border:1px solid var(--jb-line); border-radius:7px; padding:7px 11px; background:white; }
+.timetable-export .ae-download .primary-btn { background:var(--brand-ink); border-color:var(--brand-ink); color:white; }
+.timetable-export .ae-download button:disabled { opacity:.55; }
 :is(.tts-dialog, .visit-dialog, .lesson-dialog, .hours-preview) {
   border: 1px solid var(--jb-line);
   border-radius: 12px;
