@@ -5,25 +5,70 @@
   const form = $('school-form');
   const week = ['월', '화', '수', '목', '금'];
   const year = W.yearFromLocation();
+  document.querySelector('header .brand').href = 'index.html?year=' + year;
   const saved = W.read(year);
   if (saved) W.selectYear(year);
   let profile = saved || W.defaultProfile(year);
   let revision = saved?.revision || 0;
   let dirty = false;
   let pending = null;
-  let restoreFile = null;
+  let nextFieldId = 0;
   const unique = prefix => prefix + '-' + (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2));
   for (let n = 2026; n <= Math.min(2100, Math.max(2030, year + 2, new Date().getFullYear() + 3)); n++)
     $('year').add(new Option(n + '학년도', n));
   $('year').value = String(year);
-  function error(message) {
-    $('error').textContent = message;
-    $('error').scrollIntoView({ block: 'nearest' });
+  function error(message, target = 'error') {
+    const output = $(target);
+    output.textContent = message;
+    output.focus();
   }
   function changed() {
     dirty = true;
-    $('save-state').textContent = '저장할 변경 사항이 있습니다.';
+    $('save-state').textContent = year + '학년도 · 저장할 변경 사항이 있습니다.';
     $('error').textContent = '';
+  }
+  function fieldProblem(input) {
+    if (input.id === 'school-name' && !input.value.trim()) return '학교명을 입력하세요.';
+    if (input.type !== 'number') {
+      const cap = input.closest('.resource')?.querySelector('.weekly-cap input');
+      return !input.value.trim() && cap?.value ? '주당 상한을 저장하려면 교사 이름을 입력하세요.' : '';
+    }
+    if (input.validity.badInput) return '숫자로 입력하세요.';
+    if (input.required && input.value === '') return '숫자를 입력하세요.';
+    if (!input.validity.valid) return input.min + '~' + input.max + ' 사이의 정수로 입력하세요.';
+    return '';
+  }
+  function showFieldProblem(input, message) {
+    if (!input.id) input.id = 'school-field-' + ++nextFieldId;
+    const id = input.id + '-problem';
+    let note = $(id);
+    if (!message) {
+      note?.remove();
+      input.removeAttribute('aria-invalid');
+      input.removeAttribute('aria-describedby');
+      return;
+    }
+    if (!note) {
+      note = document.createElement('span');
+      note.id = id; note.className = 'field-error';
+      input.after(note);
+    }
+    note.textContent = message;
+    input.setAttribute('aria-invalid', 'true');
+    input.setAttribute('aria-describedby', id);
+  }
+  function validForm() {
+    let first;
+    for (const input of form.querySelectorAll('input')) {
+      const message = fieldProblem(input);
+      if (message || input.hasAttribute('aria-invalid')) showFieldProblem(input, message);
+      if (message && !first) first = input;
+    }
+    if (first) {
+      $('error').textContent = '표시된 입력값을 확인한 뒤 다시 저장하세요.';
+      first.focus();
+    }
+    return !first;
   }
   function numeric(value, max, label) {
     const input = document.createElement('input');
@@ -33,13 +78,15 @@
     return input;
   }
   function showTotals() {
-    let schoolTotal = 0;
+    let schoolTotal = 0, validCount = true;
     for (const tr of $('rows').rows) {
       const [count, ...hours] = tr.querySelectorAll('input');
-      schoolTotal += Number(count.value);
-      tr.lastElementChild.textContent = hours.reduce((total, el) => total + Number(el.value), 0) + '차시';
+      if (!count.validity.valid) validCount = false;
+      else schoolTotal += count.valueAsNumber;
+      tr.lastElementChild.textContent = hours.every(el => el.validity.valid)
+        ? hours.reduce((total, el) => total + el.valueAsNumber, 0) + '차시' : '—';
     }
-    $('class-total').textContent = '전체 ' + schoolTotal + '학급';
+    $('class-total').textContent = validCount ? '전체 ' + schoolTotal + '학급' : '학급 수 입력 중';
   }
   function resource(type, item = null) {
     const label = type === 'teachers' ? '교사' : '특별실';
@@ -51,8 +98,12 @@
     input.setAttribute('aria-label', label + ' 이름');
     const remove = document.createElement('button'); remove.type = 'button'; remove.textContent = '삭제';
     remove.setAttribute('aria-label', (item?.name || label) + ' 삭제');
-    remove.onclick = () => { row.remove(); changed(); };
-    row.append(input);
+    remove.onclick = () => {
+      const target = row.nextElementSibling?.querySelector('input') || document.querySelector('[data-add="' + type + '"]');
+      row.remove(); changed(); target.focus();
+    };
+    const nameField = document.createElement('div');
+    nameField.className = 'resource-name'; nameField.append(input); row.append(nameField);
     if (type === 'teachers') {
       const cap = numeric(item?.maxWeeklyHours ?? '', 40, '주당 최대 전담 시수');
       cap.required = false; cap.placeholder = '선택';
@@ -64,6 +115,7 @@
   }
   function render() {
     $('school-name').value = profile.schoolName;
+    if ($('school-name').hasAttribute('aria-invalid')) showFieldProblem($('school-name'), '');
     $('rows').replaceChildren();
     for (const grade of W.grades) {
       const tr = $('rows').insertRow();
@@ -80,10 +132,17 @@
     }
     showTotals();
     $('backup').disabled = !revision;
-    $('previous').disabled = !W.read(year - 1);
-    $('legacy').disabled = !W.legacyTimetable()?.model || Boolean(profile.legacyImported || W.loadTimetable(year, 1));
-    $('legacy-source').hidden = !W.legacyTimetable()?.model;
-    $('save-state').textContent = revision ? year + '학년도 · 이 기기에 저장됨' : '새 학년도';
+    const previous = W.read(year - 1);
+    $('previous').disabled = !previous;
+    $('copy-hint').textContent = previous ? (year - 1) + '학년도 ' + previous.schoolName + '의 학급·교시·교사·특별실 정보를 올해 입력란으로 가져옵니다.'
+      : '이 브라우저에 ' + (year - 1) + '학년도 학교 기본정보가 없습니다.';
+    const legacy = W.legacyTimetable()?.model;
+    const linked = profile.legacyImported || W.loadTimetable(year, 1);
+    $('legacy').disabled = !legacy || Boolean(linked);
+    $('legacy-source').hidden = !legacy;
+    $('legacy-hint').textContent = linked ? year + '학년도 1학기에 전담표가 이미 저장되어 있습니다.'
+      : legacy ? '이 브라우저의 독립 전담표를 ' + year + '학년도 1학기에 연결합니다.' : '이 브라우저에 연결할 독립 전담표가 없습니다.';
+    $('save-state').textContent = revision ? year + '학년도 · 이 기기에 저장됨' : year + '학년도 · 학교 기본정보를 입력하세요.';
   }
   function collect() {
     const next = { ...profile, schoolName: $('school-name').value.trim(), classes: [], gradeHours: {} };
@@ -112,34 +171,42 @@
     return next;
   }
   function save() {
-    if (!form.reportValidity()) return false;
+    if (!validForm()) return false;
     try {
       profile = W.saveProfile(collect(), revision);
       revision = profile.revision; dirty = false;
-      render();
+      render(); $('error').textContent = '';
       return true;
     } catch (e) { error(e.message); return false; }
   }
-  function go(page) {
+  function go(page, tab) {
     if ((dirty || !revision) && !save()) return;
-    location.href = page + '.html?year=' + year;
+    location.href = page + '.html?year=' + year + (tab ? '#' + tab : '');
   }
-  function review(title, body, action, label) {
+  function review(title, body, action, label, opener) {
     $('review-title').textContent = title;
     $('review-body').textContent = body;
     $('review-apply').textContent = label;
-    pending = action;
+    pending = { action, opener: opener || document.activeElement };
     $('review').returnValue = '';
     $('review').showModal();
   }
   $('review').onclose = () => {
-    const action = pending;
+    const reviewAction = pending;
     pending = null;
-    if ($('review').returnValue === 'apply' && action) {
-      try { action(); } catch (e) { error(e.message); }
+    if (!reviewAction) return;
+    reviewAction.opener?.focus();
+    if ($('review').returnValue === 'apply') {
+      try { reviewAction.action(); } catch (e) { error(e.message, reviewAction.opener.closest('.tools') ? 'tools-error' : 'error'); }
     }
   };
-  form.oninput = () => { changed(); showTotals(); };
+  form.oninput = event => {
+    const input = event.target;
+    if (input.tagName !== 'INPUT') return;
+    changed(); showTotals();
+    for (const field of (input.closest('.resource') || input.parentElement).querySelectorAll('input[aria-invalid]'))
+      showFieldProblem(field, fieldProblem(field));
+  };
   form.onsubmit = event => {
     event.preventDefault();
     if (save() && event.submitter?.value === 'academic') go('academic');
@@ -148,31 +215,40 @@
     const target = Number($('year').value);
     $('year').value = String(year);
     const openYear = () => { location.href = 'school.html?year=' + target; };
-    if (dirty) review('학년도를 바꿀까요?', '저장하지 않은 입력을 닫고 ' + target + '학년도를 엽니다.', openYear, '학년도 변경');
+    if (dirty) review('학년도를 바꿀까요?', '저장하지 않은 입력을 닫고 ' + target + '학년도를 엽니다.', openYear, '학년도 변경', $('year'));
     else openYear();
   };
   for (const el of document.querySelectorAll('[data-go]')) {
-    el.href = el.dataset.go + '.html?year=' + year;
-    el.onclick = event => { event.preventDefault(); go(el.dataset.go); };
+    el.href = el.dataset.go + '.html?year=' + year + (el.dataset.tab ? '#' + el.dataset.tab : '');
+    el.onclick = event => {
+      if (event.ctrlKey || event.altKey || event.metaKey || event.shiftKey) return;
+      event.preventDefault(); go(el.dataset.go, el.dataset.tab);
+    };
   }
   for (const el of document.querySelectorAll('[data-add]'))
     el.onclick = () => { resource(el.dataset.add).focus(); changed(); };
   $('previous').onclick = () => {
     const previous = W.read(year - 1);
     if (!previous) return;
-    review('전년도 기본정보 복사', (year - 1) + '학년도의 학교명, 학급 수, 요일별 교시, 교사·특별실 이름을 입력란에 불러옵니다.',
+    review('전년도 기본정보 복사', (year - 1) + '학년도 ' + previous.schoolName + '의 학교명, 학급 수, 요일별 교시, 교사·특별실 정보를 ' +
+      year + '학년도 입력란에 불러옵니다. 입력 중인 값은 바뀝니다. 복사한 내용을 확인하고 저장하세요.',
       () => {
         const current = profile;
         profile = { ...profile, schoolName: previous.schoolName, gradeHours: previous.gradeHours };
-        for (const type of ['classes','teachers','rooms']) profile[type] = previous[type].map(item => {
-          const prior = current[type].find(row => row.name === item.name && row.grade === item.grade);
-          return prior || { ...item, id: unique(type) };
-        });
+        for (const type of ['classes','teachers','rooms']) {
+          const used = new Set();
+          profile[type] = previous[type].map(item => {
+            const prior = current[type].find(row => row.name === item.name && row.grade === item.grade && !used.has(row.id));
+            const id = prior?.id || unique(type);
+            used.add(id);
+            return { ...item, id };
+          });
+        }
         render(); changed();
-      }, '입력란에 복사');
+      }, '입력란에 복사', $('previous'));
   };
   $('legacy').onclick = () => {
-    if (!form.reportValidity()) return;
+    if (!validForm()) return;
     try {
       const draft = collect();
       const { next, legacy } = W.migration(year, draft);
@@ -183,29 +259,53 @@
       review('이전 전담표 연결', message, () => {
         profile = W.importLegacy(year, draft, revision); revision = profile.revision; dirty = false; render();
         $('save-state').textContent = '이전 전담표를 ' + year + '학년도 1학기에 연결했습니다.';
-      }, '이 학년도에 연결');
-    } catch (e) { error(e.message); }
+      }, '이 학년도에 연결', $('legacy'));
+    } catch (e) { error(e.message, 'tools-error'); }
   };
   $('backup').onclick = () => {
     if (dirty && !save()) return;
     try {
       const url = URL.createObjectURL(new Blob([JSON.stringify(W.backup(year), null, 2)], { type: 'application/json' }));
-      const link = document.createElement('a'); link.href = url; link.download = '시간표공방-' + year + '학년도.json';
+      const link = document.createElement('a'); link.href = url; link.download = '짜봄-' + year + '학년도.json';
       link.click(); setTimeout(() => URL.revokeObjectURL(url), 1500);
-    } catch (e) { error(e.message); }
+      $('tools-error').textContent = '';
+      $('tools-state').textContent = profile.schoolName + ' · ' + year + '학년도 백업 파일 다운로드를 시작했습니다.';
+    } catch (e) { error(e.message, 'tools-error'); }
   };
-  $('restore').onclick = () => $('backup-file').click();
+  function openRestoreFromHome() {
+    if (location.hash !== '#restore') return;
+    const restore = $('restore');
+    restore.closest('details').open = true;
+    restore.focus();
+  }
+  $('restore').onclick = () => {
+    $('tools-error').textContent = ''; $('tools-state').textContent = '';
+    $('backup-file').click();
+  };
   $('backup-file').onchange = async () => {
     try {
       const file = $('backup-file').files[0];
       if (!file) return;
-      restoreFile = JSON.parse(await file.text());
-      if (restoreFile.format !== 'sigan.school.backup.v1') throw new Error('시간표 공방의 학년도 백업 파일을 선택하세요.');
-      const target = restoreFile.year;
-      review('학년도 백업 복원', String(restoreFile.profile?.schoolName || '') + ' · ' + target +
-        '학년도의 기본정보, 학사일정, 전담표와 연결된 2개년 배당을 백업 시점으로 복원합니다.',
-        () => { W.restore(restoreFile); location.href = 'school.html?year=' + target; }, '복원');
-    } catch (e) { error(e.message); }
+      const backup = JSON.parse(await file.text());
+      const target = backup?.year, name = backup?.profile?.schoolName;
+      if (backup?.format !== 'sigan.school.backup.v1' || !Number.isInteger(target) || target < 2026 || target > 2100 ||
+          backup.profile?.year !== target || typeof name !== 'string' || !name.trim() || !Array.isArray(backup.terms) || backup.terms.length !== 2)
+        throw new Error('학년도 백업 저장으로 받은 JSON 파일을 선택하세요.');
+      const existing = W.read(target);
+      const scope = [
+        '복원할 학교 · ' + name + ' (' + target + '학년도)',
+        existing ? '이 기기에 저장된 학교 · ' + existing.schoolName + ' (' + target + '학년도)' : '이 기기에 ' + target + '학년도 ' + name + '의 기본정보를 저장합니다.',
+        '',
+        '학교 기본정보, 학사일정·기본시간표, 1·2학기 전담 편성안과 적용본을 파일의 값으로 교체합니다. 인접 학년도와 공유하는 2개년 교과 시간 배당도 함께 복원합니다.',
+        ...backup.terms.map((term, i) => (i + 1) + '학기 전담표 · ' + (term ? (term.confirmed ? '편성안과 적용본' : '편성안만 있음') : '빈 상태로 복원')),
+        '',
+        (dirty ? '저장하지 않은 현재 입력을 닫고 ' : '복원 후 ') + target + '학년도를 엽니다.'
+      ];
+      review('학년도 백업 복원', scope.join('\n'),
+        () => { W.restore(backup); location.href = 'school.html?year=' + target; }, target + '학년도 복원', $('restore'));
+    } catch (e) {
+      error(e instanceof SyntaxError ? 'JSON 형식을 읽을 수 없습니다. 학년도 백업 파일을 다시 선택하세요.' : e.message, 'tools-error');
+    }
     finally { $('backup-file').value = ''; }
   };
   window.addEventListener('storage', event => {
@@ -214,4 +314,6 @@
     profile = W.read(year) || W.defaultProfile(year); revision = profile.revision || 0; render();
   });
   render();
+  openRestoreFromHome();
+  window.addEventListener('hashchange', openRestoreFromHome);
 })();

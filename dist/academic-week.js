@@ -2,6 +2,7 @@
   'use strict';
   const days=['월','화','수','목','금'];
   let selection={};
+  let lastEdit;
   const copy=value=>JSON.parse(JSON.stringify(value));
   function versionFor(ctx) {
     const {cls}=ctx;
@@ -16,14 +17,26 @@
     const row = {...ctx.cls};
     putVersion(row, version);
     const proposed = {...ctx.plan, grades:ctx.plan.grades.map(grade => grade.id === row.id ? row : grade)};
-    const conflict = ctx.E.summarize(proposed, row.id).days.find(day => day.conflicts.length);
+    const updated = ctx.E.summarize(proposed, row.id);
+    const conflict = updated.days.find(day => day.conflicts.length);
     if (conflict) {
       ctx.notify(row.name+' '+conflict.date+' · '+conflict.conflicts[0]);
-    } else {
-      putVersion(ctx.cls, version);
-      setVersion(ctx, version.from);
+      render(ctx);
+      return;
     }
-    ctx.onChange();
+    const differences = updated.terms.map((term, i) => {
+      const before = ctx.summary.terms[i].subjects;
+      const subjects = new Set([...Object.keys(before), ...Object.keys(term.subjects)]);
+      return Object.fromEntries([...subjects].map(id=>[id,(term.subjects[id] || 0)-(before[id] || 0)]).filter(([,delta])=>delta));
+    });
+    const previousVersions=ctx.cls.versions, previousSelection=selection, previousEdit=lastEdit;
+    putVersion(ctx.cls, version);
+    setVersion(ctx, version.from);
+    lastEdit={year:ctx.year,grade:ctx.grade,from:version.from,differences};
+    ctx.onChange({onSaveFailure(){ctx.cls.versions=previousVersions;selection=previousSelection;lastEdit=previousEdit;}});
+  }
+  function recentEdit(ctx){
+    return lastEdit?.year===ctx.year && lastEdit.grade===ctx.grade ? lastEdit : null;
   }
   function addVersion(ctx) {
     const limits=ctx.E.bounds(ctx.year);
@@ -57,9 +70,14 @@
       }).join('');
       return `<tr><th scope="row">${p+1}교시</th>${columns}</tr>`;
     }).join('');
-    host.innerHTML=`<section class="workspace-card week-panel"><div class="panel-heading"><div><h2>${h(cls.name)} 기본시간표</h2><p class="hint">요일별 운영 교시 수를 정하고 각 칸에 수업을 배정하세요.</p></div></div>
+    const recent=recentEdit(ctx);
+    const term=v.from>=ctx.plan.secondTerm ? 2 : 1;
+    const changes=recent?.from===v.from ? recent.differences.flatMap((difference,i)=>Object.entries(difference).map(([id,delta])=>`${i+1}학기 ${ctx.subjects.find(subject=>subject.id===id)?.name || id} ${delta>0?'+':''}${delta}차시`)) : [];
+    host.innerHTML=`<section class="workspace-card week-panel"><div class="panel-heading"><div><h2>${ctx.year}학년도 ${h(cls.name)} 기본시간표</h2><p class="hint">적용 시작일을 고른 뒤 요일·교시별 과목을 편성하세요.</p></div><a class="soft-btn" href="#report" data-report-link>${h(cls.name)} 교과별 시수표 보기</a></div>
       <div class="version-bar"><label>적용 시작일<select id="week-version">${cls.versions.map(item=>o(item.from,item.from,item.from===v.from)).join('')}</select></label><button class="outline-btn" type="button" data-action="add">적용일 추가</button></div>
+      ${changes.length ? '<p class="week-change"><strong>직전 수정에 따른 시수 변동</strong> '+changes.map(h).join(' · ')+'</p>' : ''}
       <div class="table-scroll"><table class="data-table week-grid"><thead><tr><th>교시</th>${headers}</tr></thead><tbody>${rows}</tbody></table></div></section>`;
+    host.querySelector('[data-report-link]').onclick=()=>ctx.selectReport(term);
     host.querySelector('#week-version').onchange=e=>{setVersion(ctx,e.target.value);render(ctx);};
     host.querySelector('[data-action=add]').onclick=()=>addVersion(ctx);
     host.querySelectorAll('[data-day]').forEach(s=>{s.onchange=()=>{
@@ -81,5 +99,5 @@
       }
     };});
   }
-  globalThis.AcademicWeek={render};
+  globalThis.AcademicWeek={render,recentEdit};
 })();

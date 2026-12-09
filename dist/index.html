@@ -3,76 +3,115 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="theme-color" content="#f9f8fc">
-  <meta name="description" content="학교 기본정보로 학사일정과 학년별 시수를 계산하고 반·교사·특별실별 전담시간표를 편성하세요.">
-  <title>시간표 공방 · 소개와 사용법</title>
-  <link rel="icon" type="image/svg+xml" href="mark.svg">
+  <meta name="theme-color" content="#a32a53">
+  <meta name="description" content="짜봄에서 초등학교의 연간 학사일정, 교과 시수와 기본·전담시간표를 한 학년도로 편성하세요.">
+  <title>짜봄 · 학사일정·교과 시수·시간표</title>
+  <link rel="icon" type="image/svg+xml" href="jjabom-icon.svg">
   <link rel="stylesheet" href="home.css">
+  <link rel="stylesheet" href="footer.css">
   <link rel="stylesheet" href="guide-examples.css">
+  <script defer src="school-workspace.js"></script>
+  <script defer src="home-workspace.js"></script>
   <script defer src="guide-examples.js"></script>
   <script defer src="home.js"></script>
 </head>
 <body>
-  <a href="#slides" class="skip">소개 슬라이드로 이동</a>
-  <header class="masthead">
-    <div class="nav-inner">
-      <a href="index.html" class="brand"><img width="35" height="35" src="mark.svg" alt="">시간표 공방</a>
+  <a href="#workspaces" class="skip">편성 업무로 이동</a>
+  <header class="masthead" id="intro">
+    <div class="wrap masthead-inner">
+      <a href="#intro" class="brand" aria-label="짜봄 홈"><img src="jjabom-logo.svg" width="96" height="32" alt="짜봄"></a>
+      <span class="header-label">학년도 편성</span>
       <nav aria-label="메인 메뉴">
-        <a href="#intro" data-select="intro" data-nav="intro" aria-current="page">서비스 소개</a>
-        <a href="#register" data-select="register" data-nav="guide">사용법</a>
-        <a href="academic.html">학사일정·시수</a>
+        <a href="school.html" data-year>학교 기본정보</a>
+        <a class="desktop-route" href="academic.html#calendar" data-year>학사일정</a>
+        <a class="desktop-route" href="academic.html#allocation" data-year>교과 시수</a>
+        <a class="desktop-route" href="generator.html" data-year>전담시간표</a>
+        <a href="#register">사용법</a>
       </nav>
-      <a href="school.html" class="open-app">학교 기본정보</a>
     </div>
   </header>
-  <main>
-    <section class="showcase" id="slides" tabindex="0" role="region" aria-roledescription="캐러셀" aria-label="시간표 공방 소개와 사용법" data-active="intro">
-      <div class="slide-stage" role="group" aria-roledescription="슬라이드" aria-labelledby="slide-title">
-        <div class="visual" id="visual">
-          <img class="cover-img" src="planner.webp" alt="여러 색으로 수업 칸을 구분한 주간 시간표와 교구" fetchpriority="high" width="1200" height="800">
-        </div>
-        <div class="slide-copy">
-          <div id="slide-topic" class="topic">서비스 소개</div>
-          <h1 id="slide-title"><span>우리 학교 학사일정과</span><strong>전담시간표</strong></h1>
-          <p id="slide-body">학급과 요일별 교시를 한 번 입력하고, 학년별 연간 시수부터 교사별 주간표까지 이어서 편성하세요.</p>
-          <div class="hero-links">
-            <a class="primary-btn" href="school.html"><i data-icon="calendar" aria-hidden="true"></i>학교 기본정보 열기</a>
-            <a class="secondary-btn" href="academic.html">학사일정·시수</a>
-            <a class="secondary-btn" href="generator.html" id="learn-link">전담시간표</a>
-          </div>
-        </div>
+  <main class="wrap">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="lead">
+        <h1 id="hero-title">한 해의 학사일정부터<br><em>이번 주 시간표까지.</em></h1>
+        <p>수업할 날을 정하고, 교과별 시간을 나누고,<br class="desktop-break"> 선생님과 교실에 수업을 배정하세요.</p>
       </div>
-      <div class="slide-controls">
-        <div class="counter" aria-hidden="true"><b id="current-number">01</b><span>/</span>05</div>
-        <div class="ticks" aria-label="슬라이드 선택">
-          <button type="button" data-select="intro" aria-label="서비스 소개 슬라이드" aria-current="step"></button>
-          <button type="button" data-select="register" aria-label="과목과 학급 등록 슬라이드"></button>
-          <button type="button" data-select="assign" aria-label="담당 수업 배정 슬라이드"></button>
-          <button type="button" data-select="rules" aria-label="배정 조건 설정 슬라이드"></button>
-          <button type="button" data-select="export" aria-label="시간표 조회와 다운로드 슬라이드"></button>
+      <aside class="entry" aria-labelledby="entry-title">
+        <span id="entry-context">새 학년도 준비</span>
+        <h2 id="entry-title">우리 학교부터 등록해요</h2>
+        <p id="entry-description">학교명, 학급 수, 요일별 교시를 입력해요.</p>
+        <div class="entry-actions">
+          <a class="primary" id="entry-primary" href="school.html" data-year><span>학교 기본정보 입력</span> <span aria-hidden="true">→</span></a>
+          <a class="text-link" id="entry-secondary" href="school.html#restore" data-year>백업 불러오기</a>
         </div>
-        <div class="step-buttons"><button type="button" aria-label="이전 슬라이드" data-shift="-1"><i data-icon="left"></i></button><button type="button" aria-label="다음 슬라이드" data-shift="1"><i data-icon="right"></i></button></div>
-      </div>
-      <span class="sr-only" id="announce" aria-live="polite"></span>
+      </aside>
     </section>
-    <section class="guide" aria-labelledby="guide-title">
-      <div class="guide-title"><h2 id="guide-title">사용법 한눈에 보기</h2></div>
-      <div class="chapters">
-        <a href="#register" data-select="register" class="chapter lilac">
-          <span class="chapter-mark"><i data-icon="books"></i></span><div><h3>과목과 학급 등록</h3><p>편성할 과목과 학급 입력</p></div>
-        </a>
-        <a href="#assign" data-select="assign" class="chapter mint">
-          <span class="chapter-mark"><i data-icon="people"></i></span><div><h3>담당 수업 배정</h3><p>교사별 담당 수업과 시수 지정</p></div>
-        </a>
-        <a href="#rules" data-select="rules" class="chapter gold">
-          <span class="chapter-mark"><i data-icon="sliders"></i></span><div><h3>배정 조건 설정</h3><p>요일과 교시별 수업 조건 선택</p></div>
-        </a>
-        <a href="#export" data-select="export" class="chapter blue">
-          <span class="chapter-mark"><i data-icon="download"></i></span><div><h3>조회와 다운로드</h3><p>시간표 확인과 한글·엑셀 저장</p></div>
-        </a>
+    <section class="workspaces" id="workspaces" aria-labelledby="workspaces-title">
+      <div class="section-heading"><h2 id="workspaces-title">업무별 편성</h2><span class="sample-label">4학년 편성 예시</span></div>
+      <div class="modules">
+        <article class="module">
+          <h3>학사일정</h3>
+          <p>방학·행사·단축수업과 수업일수</p>
+          <div class="sheet" aria-hidden="true">
+            <b>5월 학사일정</b>
+            <div class="calendar"><span>월</span><span>화</span><span>수</span><span>목</span><span>금</span><strong>17</strong><strong>18</strong><strong>19</strong><strong class="highlight">20</strong><strong>21</strong></div>
+            <small>20일 · 4학년 체험학습</small>
+          </div>
+          <div class="module-links"><a href="academic.html#calendar" data-year>학사일정 열기</a></div>
+        </article>
+        <article class="module">
+          <h3>교과 시수</h3>
+          <p>시간 배당과 학기별 편성 시수</p>
+          <div class="sheet" aria-hidden="true">
+            <b>1학기 교과별 시수표</b>
+            <div class="matrix"><span>교과</span><span>목표</span><span>편성</span><strong>국어</strong><strong>102</strong><strong>102</strong><strong>수학</strong><strong>68</strong><strong class="highlight">67</strong></div>
+          </div>
+          <div class="module-links"><a href="academic.html#allocation" data-year>시간 배당</a><a href="academic.html#report" data-year>교과별 시수표</a></div>
+        </article>
+        <article class="module">
+          <h3>시간표</h3>
+          <p>학년별 기본 수업과 전담 수업 배정</p>
+          <div class="sheet" aria-hidden="true">
+            <b>4학년 주간 수업</b>
+            <div class="matrix"><span>교시</span><span>월</span><span>화</span><strong>1</strong><strong>국어</strong><strong>수학</strong><strong>2</strong><strong class="highlight">과학</strong><strong>음악</strong></div>
+          </div>
+          <div class="module-links"><a href="academic.html#week" data-year>학년별 기본시간표</a><a href="generator.html" data-year>전담시간표</a></div>
+        </article>
       </div>
+    </section>
+    <nav class="results" aria-label="편성 결과"><strong>편성 결과</strong><a href="academic.html#classes" data-year>학급별 통합 시수</a><a href="academic.html#export" data-year>한글·엑셀 출력</a><a href="generator.html" data-year>전담 주간표 열기</a></nav>
+    <section class="guide" aria-labelledby="guide-heading">
+      <div class="section-heading"><h2 id="guide-heading">전담시간표 사용법</h2></div>
+      <nav class="chapters" aria-label="사용법 항목">
+        <a href="#register">과목과 학급 등록</a><a href="#assign">담당 수업 배정</a><a href="#rules">배정 조건 설정</a><a href="#export">조회와 다운로드</a>
+      </nav>
+      <section class="showcase" id="slides" hidden tabindex="-1" aria-labelledby="slide-title" aria-roledescription="캐러셀">
+        <div class="slide-stage">
+          <div class="slide-copy"><p class="topic" id="slide-topic"></p><h3 id="slide-title"></h3><p id="slide-body"></p>
+            <a class="text-link" href="generator.html" data-year>전담시간표 열기</a>
+          </div>
+          <div class="visual" id="visual"></div>
+        </div>
+        <div class="slide-controls">
+          <a href="#intro">짜봄 홈</a>
+          <span aria-live="polite" id="guide-count"></span>
+          <a id="guide-previous" href="#intro" aria-label="이전 슬라이드">←</a>
+          <a id="guide-next" href="#assign" aria-label="다음 슬라이드">→</a>
+        </div>
+      </section>
     </section>
   </main>
-  <footer><div><img src="mark.svg" width="21" height="21" alt=""><span>시간표 공방</span></div><span>초등학교 학사일정·전담시간표</span></footer>
+  <footer class="jb-footer wrap">
+    <div class="jb-footer-info">
+      <a href="#intro"><img src="jjabom-logo.svg" width="60" height="20" alt="짜봄 홈"></a>
+      <span>초등학교 학사일정·교과 시수·시간표</span>
+      <p>입력한 학교 정보와 편성 자료는 이 기기의 브라우저에만 저장됩니다.</p>
+    </div>
+    <nav aria-label="개인정보 및 문의">
+      <a href="privacy.html" target="_blank" rel="noopener" aria-label="개인정보 처리방침 (새 탭)">개인정보 처리방침</a>
+      <a href="https://github.com/ll7098ll/jjabom" target="_blank" rel="noopener" aria-label="짜봄 GitHub 저장소 (새 탭)">짜봄 GitHub 저장소</a>
+      <a href="mailto:ll7098ll@bonggokcho.com">문의 <span>ll7098ll@bonggokcho.com</span></a>
+    </nav>
+  </footer>
 </body>
 </html>

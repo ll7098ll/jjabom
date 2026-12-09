@@ -173,7 +173,7 @@
     const preview = previews.join('\r\n\r\n');
     return [
       ['mimetype', MIME],
-      ['version.xml', XML + '<hv:HCFVersion xmlns:hv="' + NS + 'version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="0" buildNumber="1" os="1" xmlVersion="1.4" application="전담시간표 생성기" appVersion="1.0"/>'],
+      ['version.xml', XML + '<hv:HCFVersion xmlns:hv="' + NS + 'version" tagetApplication="WORDPROCESSOR" major="5" minor="1" micro="0" buildNumber="1" os="1" xmlVersion="1.4" application="짜봄" appVersion="1.0"/>'],
       ['Contents/header.xml', headerXml()], ['Contents/section0.xml', sectionXml(tables)], ['Contents/content.hpf', opf],
       ['settings.xml', XML + '<ha:HWPApplicationSetting xmlns:ha="' + NS + 'app"><ha:CaretPosition listIDRef="0" paraIDRef="0" pos="0"/></ha:HWPApplicationSetting>'],
       ['Preview/PrvText.txt', preview],

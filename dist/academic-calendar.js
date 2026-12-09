@@ -42,7 +42,7 @@
     graduation: { name: '졸업식', type: 'note' }
   };
   const periodNames = {term1:'1학기', summerBreak:'여름방학', term2:'2학기', winterBreak:'겨울방학', yearEnd:'개학 → 종업식'};
-  let selected = '', mode = 'year';
+  let selected = '', mode = 'year', eventScope = 'all';
 
   function monthDates(month) {
     const [y, m] = dateParts(month);
@@ -222,8 +222,9 @@
       const events = day.events.filter(event=>event.scope==='class' && event.target===cls.id);
       if (!events.length && !changes.length) continue;
       const status = current.open ? current.lessons.length+'교시 운영' : '휴업';
-      rows.push('<li><strong>'+esc(cls.name)+'</strong> · '+status+
-        [...events.map(e=>e.title),...changes].map(label=>'<br>'+esc(label)).join('')+'</li>');
+      const difference=events.length ? AcademicClassReport.dayDifference(AcademicClassReport.withoutClassEvents(ctx,cls.id).resolveDay(cls,day.date),current) : '';
+      rows.push('<li><button type="button" class="link-btn" data-class-result="'+esc(cls.id)+'" aria-label="'+esc(cls.name)+' 통합 시수 보기">'+esc(cls.name)+'</button> · '+status+
+        [...events.map(e=>e.title),difference,...changes].filter(Boolean).map(label=>'<br>'+esc(label)).join('')+'</li>');
     }
     return rows.length ? '<section><h4>학급별 변경</h4><ul>'+rows.join('')+'</ul></section>' : '';
   }
@@ -233,7 +234,7 @@
     const title=`${dateLabel(day.date)} ${weekdays[dayIndex(day.date)]}요일`;
     const list=day.events.map(event=>`<button type="button" class="ac-agenda-item" data-edit="${esc(event.id)}"><span class="ac-agenda-dot ac-kind-${esc(event.type)}"></span><span><strong>${esc(event.title)}</strong><small>${esc(scopeLabel(event))} · ${kindLabel(event.type)}</small></span>${icon('right')}</button>`).join('');
     const conflicts=[...new Set(day.entries.flatMap(({day})=>day.conflicts||[]))];
-    return `<aside class="ac-inspect" aria-label="선택한 날짜 상세"><header><span class="ac-inspect-month">전체 학년 · ${day.term}학기</span><h3>${title}</h3><span class="ac-state ${day.open?'open':'off'}">${dayState(day)}</span></header>
+    return `<aside class="ac-inspect" aria-label="선택한 날짜 상세"><header><span class="ac-inspect-month">${ctx.year}학년도 · ${day.term}학기</span><h3>${title}</h3><span class="ac-state ${day.open?'open':'off'}">${dayState(day)}</span></header>
       ${conflicts.length?`<p class="ac-warning">${conflicts.map(esc).join('<br>')}</p>`:''}<section><h4>학사일정 <span>${day.events.length}</span></h4>${list||'<p class="ac-empty">등록한 일정이 없습니다.</p>'}
       <div class="ac-day-actions"><button class="ac-add-link" type="button" data-preset="discretionary">${icon('add')} 학교장 재량휴업일</button>
       <button class="ac-add-link" type="button" data-preset="dailyHours">${icon('add')} 시수 감축·증배</button>
@@ -254,6 +255,9 @@
     const flow=AcademicPeriods.flow(ctx.plan);
     const editingRanges=editKind==='ranges';
     const {days:indexed,summaries}=calendarDays(ctx,flow);
+    const displayScope=editKind ? 'all' : eventScope;
+    const calendarDates=displayScope==='all' ? indexed : new Map([...indexed].map(([date,day])=>[date,{...day,
+      events:day.events.filter(event=>(event.scope==='grades'?'grade':event.scope)===displayScope)}]));
     const linkedWinter=editKind==='winterBreak' && flow.yearEnd.mode!=='unset';
     const yearEndEditor=editKind==='yearEnd' || linkedWinter;
     const ix=months.indexOf(month),monthTotal=rangeLabel(summaries.map(s=>s.months[month].schoolDays));
@@ -262,9 +266,12 @@
       ${periodShortcuts(flow,editingRanges ? (options.stage || 'ranges') : editKind)}
       <div class="ac-actions"><div class="ac-mode" aria-label="보기 방식"><button type="button" data-mode="year" aria-pressed="${mode==='year'}">${icon('year')}연간</button><button type="button" data-mode="month" aria-pressed="${mode==='month'}">${icon('day')}월간</button></div><button type="button" class="ac-primary" data-add>${icon('add')} 일정 추가</button></div></div>
       <div id="period-editor"${editKind?'':' hidden'}></div>
-      ${mode==='year'?yearGrid(months,indexed,summaries):
-        `<div class="ac-calendar-layout"><div class="ac-month"><div class="ac-month-title"><div class="ac-month-navigation"><button type="button" class="ac-icon-btn" data-step="-1" aria-label="이전 달"${ix===0?' disabled':''}>${icon('left')}</button><h3>${monthLabel(month)}</h3><button type="button" class="ac-icon-btn" data-step="1" aria-label="다음 달"${ix===11?' disabled':''}>${icon('right')}</button></div><span>수업일 <strong>${monthTotal}일</strong></span></div>${monthGrid(month,indexed)}${monthEvents(month,indexed)}</div>${inspector(ctx,indexed.get(selected))}</div>`}</section>`;
+      ${editKind?'':'<label class="ac-scope-filter">달력에 표시할 일정 <select data-event-scope>'+[['all','모든 범위'],['school','학교 전체 일정'],['grade','학년 지정 일정'],['class','학급 지정 일정']].map(([key,label])=>option(key,label,eventScope)).join('')+'</select></label>'}
+      ${mode==='year'?yearGrid(months,calendarDates,summaries):
+        `<div class="ac-calendar-layout"><div class="ac-month"><div class="ac-month-title"><div class="ac-month-navigation"><button type="button" class="ac-icon-btn" data-step="-1" aria-label="이전 달"${ix===0?' disabled':''}>${icon('left')}</button><h3>${monthLabel(month)}</h3><button type="button" class="ac-icon-btn" data-step="1" aria-label="다음 달"${ix===11?' disabled':''}>${icon('right')}</button></div><span>수업일 <strong>${monthTotal}일</strong></span></div>${monthGrid(month,calendarDates)}${monthEvents(month,calendarDates)}</div>${inspector(ctx,indexed.get(selected))}</div>`}</section>`;
     const calendar=ctx.host.querySelector('.ac-calendar');
+    const filter=calendar.querySelector('[data-event-scope]');
+    if(filter)filter.onchange=()=>{eventScope=filter.value;render(ctx);ctx.host.querySelector('[data-event-scope]').focus({preventScroll:true});};
     let editor;
     if(editKind) {
       calendar.classList.add('ac-editing-period');
@@ -308,7 +315,8 @@
         if(ctx.plan.yearRanges || stage==='term1' || stage==='term2') render(ctx,'ranges',mode,{stage,fromCard:true});
         else render(ctx,stage);
       }
-      else if(button.dataset.mode) {mode=button.dataset.mode;render(ctx);}
+      else if(button.dataset.classResult)ctx.openClass(button.dataset.classResult);
+      else if(button.dataset.mode) {mode=button.dataset.mode;render(ctx);ctx.host.querySelector('[data-mode="'+mode+'"]')?.focus({preventScroll:true});}
       else if(button.dataset.step)ctx.setMonth(months[ix+Number(button.dataset.step)]);
       else if(button.dataset.month||button.dataset.agenda) {
         mode='month';ctx.setMonth(button.dataset.month||button.dataset.agenda);
@@ -334,7 +342,7 @@
         else if(event) openEditor(ctx,indexed,event);
       }
     });
-    if(mode==='year')calendar.addEventListener('keydown',e=>{
+    calendar.addEventListener('keydown',e=>{
       const date=e.target.dataset.date, delta={ArrowLeft:-1,ArrowRight:1,ArrowUp:-7,ArrowDown:7}[e.key];
       if(!date || !delta)return;
       const [year,monthNumber,d]=dateParts(date);
@@ -630,6 +638,7 @@
       window.removeEventListener('storage', closeOnExternalUpdate);
       dialog.remove();
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+      else document.querySelector('.ac-calendar [data-date="'+selected+'"]')?.focus({preventScroll:true});
     }, { once: true });
     input('subjectId').innerHTML = selectSubjects(original?.subjectId || '');
     input('teacherId').innerHTML = selectTeachers(original?.teacherId || '');
@@ -697,11 +706,17 @@
         input('title').setCustomValidity('');
         return;
       }
+      const previous={...ctx.plan};
       Object.assign(ctx.plan, candidate);
-      if (draft) selected = draft.start;
+      if (draft && (selected<draft.start || selected>(draft.end || draft.start))) selected=draft.start;
+      mode='month';
+      const saved=ctx.onChange({month:selected.slice(0,7),onSaveFailure(){Object.assign(ctx.plan,previous);}});
+      if(saved===false) {
+        area('[data-preview]').innerHTML='<p class="ac-warning" role="alert">브라우저에 일정을 저장하지 못했습니다. 저장 공간을 확인하고 다시 저장하세요.</p>';
+        return;
+      }
       dismiss();
-      ctx.onChange();
-      if (draft && !draft.start.startsWith(ctx.month)) ctx.setMonth(draft.start.slice(0, 7));
+      ctx.notify((draft?.title || original.title)+(deleting?' 삭제됨':' 저장됨')+' · '+dateLabel(selected));
     });
     dialog.showModal(); preview();
   }

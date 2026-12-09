@@ -8,6 +8,17 @@ const { defaultModel, generate, validate, gradeOf, classesToAdd, fitsTimeRules, 
 const req = (id, classId, teacherId, subjectId) => ({ id, classId, teacherId, subjectId, hours: 1 });
 const rule = (id, mode, slots, hours) => ({ id, grade: 3, subjectId: 'english', mode, slots, hours });
 
+test('배정 오류는 같은 이름의 학급·교사가 있어도 실제 대상 ID와 가능한 교시로 연결한다', () => {
+  const draft = model();
+  draft.teachers[1].name = draft.teachers[0].name;
+  draft.rooms = [{ id: 'lab', name: '과학실' }];
+  draft.requirements = [{ ...req('r', 'b', 't2', 'english'), roomId: 'lab', hours: 2 }];
+  draft.timeRules = [rule('only-friday', 'only', [32])];
+  const issue = generate(draft);
+  assert.equal(issue.ok, false);
+  assert.deepEqual(issue.conflict, { teacherId: 't2', classId: 'b', roomId: 'lab', availableSlots: [32], ruleId: 'only-friday' });
+});
+
 function model() {
   return {
     classes: [{ id: 'a', name: '3학년 1반' }, { id: 'b', name: '햇살반', grade: 3 }, { id: 'c', name: '4-1' }],

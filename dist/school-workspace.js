@@ -347,7 +347,7 @@
     if (data?.format !== 'sigan.school.backup.v1' || data.year !== data.profile?.year ||
       data.plan?.year !== data.year || !Array.isArray(data.plan.events) || !Array.isArray(data.terms) || data.terms.length !== 2 ||
       data.terms.some(t => t !== null && (!t?.model || !Array.isArray(t.model.requirements))))
-      throw new Error('시간표 공방의 학년도 백업 파일을 선택하세요.');
+      throw new Error('짜봄의 학년도 백업 파일을 선택하세요.');
     validateProfile(data.profile);
     validateBackupPlan(data.plan);
     for (const term of data.terms) if (term) {

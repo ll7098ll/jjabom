@@ -35,13 +35,15 @@
   let month = prefs.year === year && /^\d{4}-\d\d$/.test(prefs.month || '') ? prefs.month : year+'-03';
   let plan = loadPlan();
   let toastTimer;
-  let detailGrade=null;
   const requestedGrade=Number(requested.get('grade'));
   let allocationGrade=Number.isInteger(requestedGrade) && requestedGrade>=1 && requestedGrade<=6 ? requestedGrade : 1;
+  let detailGrade=requestedGrade===allocationGrade ? allocationGrade : null;
+  let reportTerm=[1,2].includes(Number(requested.get('term'))) ? Number(requested.get('term')) : 0;
+  let focusAfterNavigation='';
   let allocationEditor;
   let allocationRevision=0;
   let cachedSchool=null;
-  let selectedClass='';
+  let selectedClass=requested.get('class') || '';
   let openingReportDate=false;
   const paths = {
     calendar:'M3 6h18v15H3zM7 3v6m10-6v6M3 11h18m-13 4h2m4 0h2',
@@ -84,6 +86,7 @@
   function changed(options){
     const saved=save();
     if(!saved) options?.onSaveFailure?.();
+    if(saved && options?.month) month=options.month;
     cachedSchool=null;
     render();
     return saved;
@@ -91,6 +94,14 @@
   const dialog=$('plan-dialog');
   dialog.setAttribute('aria-labelledby','dialog-title');
   function modal(title,body) {
+    if(!dialog.open) {
+      const trigger=document.activeElement;
+      const attribute=trigger?.getAttributeNames().find(name=>name.startsWith('data-'));
+      const selector=trigger?.id ? '#'+CSS.escape(trigger.id) : attribute ? '['+attribute+'="'+CSS.escape(trigger.getAttribute(attribute))+'"]' : null;
+      dialog.addEventListener('close',()=>{
+        if(!dialog.open && !trigger?.isConnected && selector)document.querySelector(selector)?.focus({preventScroll:true});
+      },{once:true});
+    }
     $('dialog-body').innerHTML=`<div class="dialog-heading"><h2 id="dialog-title">${escape(title)}</h2><button type="button" aria-label="닫기">×</button></div>${body}`;
     $('dialog-body').querySelector('.dialog-heading button').onclick=()=>dialog.close();
     if (!dialog.open) dialog.showModal();
@@ -140,6 +151,8 @@
     return {plan,year,month,E,storageKey:key(year),school:schoolSummary(),subjectsForGrade,timetableForTerm,getProjector,
       rooms:SchoolWorkspace.read(year)?.rooms || [],
       host:$('panel'),escape,option,modal,close:()=>dialog.close(),notify,onChange:changed,save,
+      get reportTerm(){return reportTerm;},selectReportTerm(value){reportTerm=value;},
+      openClass(classId){selectedClass=classId;focusAfterNavigation='[data-class-picker]';location.hash='classes';},
       setMonth(value){month=value;render();},
       openWeek(date){AcademicSchoolHours.open(context(),date);},
       openDate(date){
@@ -153,7 +166,8 @@
     const band=bandState(row.grade);
     return {...view,cls:row,grade:row.grade,summary:view.school.byGradeId.get(row.id),
       subjects:view.subjectsForGrade(row.grade),allocation:AcademicBandAllocation.annual(band,row.grade),band,
-      selectBand(){allocationGrade=row.grade;}};
+      selectBand(){allocationGrade=row.grade;},
+      selectReport(term){detailGrade=row.grade;reportTerm=term;focusAfterNavigation='#grade-detail';}};
   }
 
   function bandState(grade, sourcePlan=plan, record=read(bandKey(grade,sourcePlan.year))) {
@@ -216,7 +230,14 @@
       week:['학년별 요일 시수','학년을 눌러 적용일별 과목을 편집하세요. 표는 학년도 시작일의 기본 교시 수입니다.'],
       report:['학년 공통 연간 교과 시수','학년을 누르면 공통 기본시간표의 학기별 시수를 볼 수 있습니다. 전담 수업과 학급 행사를 반영한 결과는 학급별 통합 시수에서 확인하세요.']
     }[tab];
-    view.host.innerHTML='<section class="workspace-card"><div class="panel-heading"><div><h2>'+content[0]+'</h2><p class="hint">'+content[1]+'</p></div></div><div class="table-scroll" id="grade-table"></div></section><div id="grade-detail" tabindex="-1"></div>';
+    view.host.innerHTML='<section class="workspace-card grade-workspace"><label class="grade-picker">작업할 학년 <select id="detail-grade">'+
+      option('','학년 선택',!detailGrade)+plan.grades.map(row=>option(row.grade,row.name,row.grade===detailGrade)).join('')+'</select></label>'+
+      '<details'+(detailGrade?'':' open')+'><summary>'+content[0]+'</summary><p class="hint">'+content[1]+'</p><div class="table-scroll" id="grade-table"></div></details></section><div id="grade-detail" tabindex="-1"></div>';
+    $('detail-grade').onchange=event=>{
+      detailGrade=Number(event.target.value) || null;
+      render();
+      (detailGrade ? $('grade-detail') : $('detail-grade')).focus();
+    };
     renderGradeTable(tab);
     if(!detailGrade) return;
     const detail=gradeContext(view,plan.grades.find(row=>row.grade===detailGrade));
@@ -245,7 +266,6 @@
     });
     const messages=[];
     if (!plan.events.some(e=>e.type==='closed' && !String(e.id).startsWith('holiday-'))) messages.push('학교 휴업일 입력 전의 잠정 수업일수입니다. 방학 기간과 재량휴업일을 등록하세요.');
-    if (year!==2026 && year!==2027) messages.push('이 학년도의 공휴일은 직접 등록하세요.');
     const short=plan.grades.filter(row=>view.school.byGradeId.get(row.id).annual.schoolDays<190);
     if (!AcademicHolidays.forYear(year).length) messages.push(year+'학년도 공휴일은 달력에 직접 등록해야 시수에 반영됩니다.');
     if(short.length) messages.push('연간 수업일수 190일 미만 · '+short.map(row=>row.name).join(', '));
@@ -389,13 +409,29 @@
       location.hash='calendar';
     }
   }
-  function showNav(open) {
-    $('side').classList.toggle('open',open);$('nav-scrim').hidden=!open;$('nav-toggle').setAttribute('aria-expanded',String(open));
+  const compactNav = matchMedia('(max-width:800px)');
+  function showNav(open, focusTarget) {
+    const side=$('side');
+    side.classList.toggle('open',open);
+    side.inert=compactNav.matches && !open;
+    $('nav-scrim').hidden=!open;
+    $('nav-toggle').setAttribute('aria-expanded',String(open));
+    document.querySelector('.main-shell').inert=open;
+    document.querySelector('.jb-mast').inert=open;
+    document.querySelector('.skip').inert=open;
+    if (open) (side.querySelector('[aria-current="page"]') || side.querySelector('a')).focus();
+    else focusTarget?.focus({preventScroll:true});
   }
-  $('nav-toggle').onclick=()=>showNav(!$('side').classList.contains('open'));
-  $('nav-scrim').onclick=()=>showNav(false);
-  $('side').addEventListener('click',e=>{if(e.target.closest('a'))showNav(false);});
-  document.addEventListener('keydown',e=>{if(e.key==='Escape')showNav(false);});
+  compactNav.addEventListener('change',()=>showNav(false));
+  showNav(false);
+  $('nav-toggle').onclick=()=>showNav(true);
+  $('nav-scrim').onclick=()=>showNav(false,$('nav-toggle'));
+  $('side').addEventListener('click',e=>{
+    if (compactNav.matches && e.target.closest('a')) showNav(false,$('workspace'));
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && $('side').classList.contains('open')) showNav(false,$('nav-toggle'));
+  });
   function resetCalendar(){AcademicCalendar.showYear();}
   $('side').querySelector('[data-tab="calendar"]').addEventListener('click',()=>{if(currentTab()==='calendar'){resetCalendar();render();}});
   $('plan-year').onchange=e=>{
@@ -405,9 +441,13 @@
     {
       const url=new URL(location.href);
       url.searchParams.set('year',String(year));
+      url.searchParams.delete('class');
+      url.searchParams.delete('term');
+      if (currentTab()==='allocation') url.searchParams.set('grade',String(allocationGrade));
+      else url.searchParams.delete('grade');
       history.replaceState(history.state,'',url);
     }
-    plan=loadPlan();month=year+'-03';detailGrade=null;selectedClass='';cachedSchool=null;resetCalendar();render();
+    plan=loadPlan();month=year+'-03';detailGrade=null;reportTerm=0;selectedClass='';cachedSchool=null;resetCalendar();render();
   };
   $('school-hours').onclick=()=>{if (!focusPeriodEditor()) AcademicSchoolHours.open(context());};
   $('adjustment-period').onclick=()=>{
@@ -431,14 +471,18 @@
     }
     return report;
   }
-  function openExports() {
-    const view=context(),tab=currentTab();
-    AcademicExports.open(view,{gradeContext,schoolReport,
+  function exportOptions(view) {
+    const tab=currentTab();
+    return {gradeContext,schoolReport,
       bandStates:lower=>currentCohortGrades(lower).map(g=>bandState(g,view.plan)),
-      classId:tab==='classes' ? selectedClass || plan.schoolClasses?.[0]?.id : null,
+      classId:tab==='classes' ? document.querySelector('[data-class-picker]')?.value : null,
       grade:tab==='allocation' ? allocationGrade : detailGrade,
       type:{calendar:'calendar',week:'timetable',report:'subjects',allocation:'allocation',classes:'classes'}[tab]
-    });
+    };
+  }
+  function openExports() {
+    const view=context();
+    AcademicExports.open(view,exportOptions(view));
   }
   $('export').onclick=openExports;
   function openLinkedExports() {
@@ -449,13 +493,29 @@
     openExports();
   }
   window.addEventListener('beforeprint',()=>{
-    const cls=(plan.schoolClasses || []).find(row=>row.id===selectedClass) || plan.schoolClasses?.[0];
-    const report=currentTab()==='classes' && cls ?
-      {title:year+'학년도 '+cls.name+' 통합 시수',tables:AcademicClassReport.tables(context(),gradeContext,cls)} : schoolReport();
-    AcademicReport.printData(report,$('print-content'),escape);
+    const view=context(), host=$('print-content');
+    try {
+      const report=AcademicExports.printReport(view,exportOptions(view));
+      if (!report) {host.textContent='출력할 자료가 없습니다.';return;}
+      AcademicReport.printData(report,host,escape);
+      const heading=document.createElement('h1');
+      heading.textContent=report.title;
+      host.prepend(heading);
+    } catch (failure) {host.textContent=failure.message || '출력할 자료를 확인하세요.';}
   });
-  $('print-plan').onclick=()=>window.print();
-  window.addEventListener('hashchange',()=>{detailGrade=null;if(currentTab()==='calendar' && !openingReportDate)resetCalendar();openingReportDate=false;render();openLinkedExports();window.scrollTo(0,0);});
+  $('print-plan').onclick=()=>{
+    openExports();
+    const form=$('dialog-body').querySelector('form');
+    (form.querySelector('[data-print]:enabled') || form.elements.namedItem('document')).focus();
+  };
+  window.addEventListener('hashchange',()=>{
+    if(currentTab()==='calendar' && !openingReportDate)resetCalendar();
+    const focus=openingReportDate ? '.ac-calendar .is-selected' : focusAfterNavigation;
+    openingReportDate=false;focusAfterNavigation='';
+    render();openLinkedExports();
+    if(focus)document.querySelector(focus)?.focus();
+    else window.scrollTo(0,0);
+  });
   window.addEventListener('storage',e=>{
     if(e.key?.startsWith('sigan.academic.band.v1.')) allocationRevision++;
     if(e.key===key(year) || e.key==='sigan.school.v1.'+year || e.key?.startsWith('sigan.school.timetable.v1.'+year+'.') || e.key===null){

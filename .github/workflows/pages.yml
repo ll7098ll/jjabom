@@ -39,6 +39,6 @@ jobs:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
     steps:
-      - name: Publish timetable studio
+      - name: Publish Jjabom
         id: publish
         uses: actions/deploy-pages@v5

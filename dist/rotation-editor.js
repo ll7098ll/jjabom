@@ -16,6 +16,7 @@
     dialog.className='visit-dialog rotation-dialog';
     dialog.setAttribute('aria-labelledby','rot-heading');
     dialog.innerHTML='<header class="ve-head"><div><h2 id="rot-heading">학급 순환 배정</h2><p>학급별 목표 차시를 정하고 강사가 올 수 있는 시간에 나누어 배정하세요.</p></div><button type="button" class="ve-close" data-close aria-label="닫기">×</button></header><div class="ve-scroll rot-body"></div><footer class="ve-footer"><div role="alert" id="rot-feedback"></div><div class="ve-actions"><button type="button" data-close>닫기</button><button type="button" id="rot-preview">배정 미리보기</button><button type="button" class="ve-primary" id="rot-save" disabled>순환 배정 저장</button></div></footer>';
+    if (schoolPlan) dialog.querySelector('.ve-head p').prepend(schoolPlan.year+'학년도 '+model.integration.term+'학기 · ');
     function listDates() {
       el('extras').innerHTML=config.extraSlots.map((s,i)=>'<button type="button" data-extra="'+i+'" aria-label="'+esc(s.date)+' '+(s.slot%8+1)+'교시 삭제">'+esc(s.date)+' '+(s.slot%8+1)+'교시 ×</button>').join('');
       el('omits').innerHTML=config.excludedDates.map((d,i)=>'<button type="button" data-omit="'+i+'" aria-label="'+esc(d)+' 제외일 삭제">'+esc(d)+' ×</button>').join('');
@@ -52,8 +53,8 @@
     function calculate() {
       invalidate();
       const name=el('name').value.trim(), title=el('title').value.trim(), teacherId=el('teacher').value || newTeacher;
-      if (!title || (teacherId===newTeacher && !name)) {el('feedback').textContent='수업명과 담당자 이름을 입력하세요.';return;}
-      if (teacherId===newTeacher && model.teachers.some(t=>t.name.trim()===name)) {el('feedback').textContent='이미 등록된 담당자입니다. 목록에서 선택하세요.';return;}
+      if (!title || (teacherId===newTeacher && !name)) {el('feedback').textContent=!title?'수업명을 입력하세요.':'담당자 이름을 입력하세요.';el(!title?'title':'name').focus();return;}
+      if (teacherId===newTeacher && model.teachers.some(t=>t.name.trim()===name)) {el('feedback').textContent='이미 등록된 담당자입니다. 목록에서 선택하세요.';el('teacher').focus();return;}
       const teachers=teacherId===newTeacher?[...model.teachers,{id:newTeacher,name,blocked:[]}]:model.teachers;
       Object.assign(config,{title,teacherId,role:el('role').value,roomId:el('room').value,start:el('start').value,end:el('end').value,
         slots:selected('slot').map(n=>Number(n.value)), targets:selected('cls').map(n=>({classId:n.value,hours:n.parentElement.parentElement.querySelector('[data-hours]').valueAsNumber}))});
@@ -102,7 +103,9 @@
         dialog.close();return;
       }
       if(b.id==='rot-delete' && previous && confirm('이 순환 계획과 연결된 수업을 모두 삭제할까요?')) {
-        onSave({...model,rotations:groups.filter(g=>g.id!==previous.id),visits:(model.visits||[]).filter(v=>v.rotationId!==previous.id)},null);dialog.close();return;
+        const error=onSave({...model,rotations:groups.filter(g=>g.id!==previous.id),visits:(model.visits||[]).filter(v=>v.rotationId!==previous.id)},null);
+        if(typeof error==='string'){el('feedback').textContent=error;return;}
+        dialog.close();return;
       }
       if(b.dataset.grade!==undefined) {
         const grade=b.dataset.grade;
@@ -133,6 +136,7 @@
     });
     dialog.addEventListener('close',()=>dialog.remove(),{once:true});
     load('');document.body.append(dialog);dialog.showModal();
+    return dialog;
   }
   globalThis.RotationEditor={open};
 })();

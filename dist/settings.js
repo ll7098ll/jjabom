@@ -697,6 +697,7 @@
     activeDialog = dialog;
     dialog.showModal();
     if (section === 'classes' && !focusId) body.querySelector('[data-grade-count]:not([readonly])')?.focus({ preventScroll: true });
+    return dialog;
   }
   globalThis.TimetableSettings = { open };
 })();

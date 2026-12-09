@@ -91,6 +91,7 @@
     container.innerHTML=`<section class="workspace-card al-panel" aria-label="학년군별 시간 배당">
       <div class="al-bands" role="group" aria-label="편성할 학년군">${buttons}</div>
       <div class="al-table-head"><div><h2>${bandName} 시간 배당</h2><p>당해 ${first+1}학년은 전해 ${first}학년 시수와, 당해 ${first}학년은 내년 ${first+1}학년 시수와 합산합니다. 전해 시수는 이수 기록을 확인해 입력하세요.</p></div></div>
+      <div class="allocation-next" aria-label="배당한 학년의 편성 결과">${[first,first+1].map(g=>`<a class="soft-btn" href="?year=${year}&amp;grade=${g}#report">${g}학년 교과별 시수표</a>`).join('')}</div>
       ${integratedNote()}
       ${priorReform?'<p class="al-warning">교육과정이 바뀌는 학년은 이전 학년의 이수 기록과 적용 지침을 확인하세요.</p>':''}
       <div class="al-tools"><label class="al-cohort">자동 배분 대상 <select data-cohort>${actionOptions}</select></label>

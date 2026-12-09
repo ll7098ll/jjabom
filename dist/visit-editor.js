@@ -37,7 +37,7 @@
     dialog.className = 'visit-dialog';
     dialog.setAttribute('aria-labelledby', 'visit-heading');
     dialog.innerHTML = `
-      <header class="ve-head"><div><h2 id="visit-heading">기간 수업</h2><p>하루 수업이나 일정 기간 매주 반복되는 수업을 등록하세요.</p></div>
+      <header class="ve-head"><div><h2 id="visit-heading">기간 수업</h2><p>${schoolPlan ? escape(schoolPlan.year)+'학년도 '+escape(model.integration.term)+'학기 · ' : ''}하루 수업이나 매주 반복되는 수업을 등록하세요.</p></div>
         <button type="button" class="ve-close" data-visit-action="cancel" aria-label="기간 수업 창 닫기">×</button></header>
       <div class="ve-scroll">${openRotation ? '<div class="rot-entry"><span>여러 반에 정해진 차시만큼 수업하나요?</span><button type="button" data-visit-action="rotate">학급 순환 배정</button></div>' : ''}<div class="ve-layout"><aside class="ve-list" aria-label="기간 수업 목록"></aside><div class="ve-editor"></div></div></div>
       <footer class="ve-footer"><div class="ve-feedback" role="alert"></div><div class="ve-actions">
@@ -161,7 +161,7 @@
           const problem = api.validate({ ...result, visits: prefix }, baseLessons);
           if (!problem) continue;
           const form = forms.find(f => f.id === visit.id);
-          issue(form, 'period', problem);
+          issue(form, 'period', [classNames.get(visit.classId),teachers.find(t => t.id === visit.teacherId)?.name,problem].filter(Boolean).join(' · '));
           const alternatives = [];
           for (let p = 0; p < draft.periods; p++) {
             if (p === form.period) continue;
@@ -261,6 +261,7 @@
     activeDialog = dialog;
     dialog.showModal();
     if (selected) field('title')?.focus({ preventScroll: true });
+    return dialog;
   }
   globalThis.VisitEditor = Object.freeze({ open });
 })();

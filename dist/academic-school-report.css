@@ -1,9 +1,9 @@
 .academic .school-term-report h2 { font-size: 1rem; margin: 0 0 12px; }
 .academic .school-term-report .data-table { font-size: .82rem; font-variant-numeric: tabular-nums; }
 .academic .school-term-report :is(th, td) { padding: 7px 9px; white-space: nowrap; }
-.academic .school-term-report tbody tr:last-child { color: var(--accent, #51418f); font-weight: 700; }
+.academic .school-term-report tbody tr:last-child { color: var(--brand-ink); font-weight: 700; }
 .academic .school-term-report .table-scroll:focus-visible,
-.academic .school-week-report .table-scroll:focus-visible { outline: 2px solid var(--accent, #51418f); outline-offset: 2px; }
+.academic .school-week-report .table-scroll:focus-visible { outline: 2px solid var(--brand-ink); outline-offset: 2px; }
 .academic .school-week-report { margin-top: 14px; }
 .academic .school-week-report > summary { color: var(--ink); font-weight: 700; cursor: pointer; }
 .academic .school-week-report .table-scroll { margin-top: 12px; max-height: 34rem; overflow: auto; }
@@ -11,7 +11,7 @@
 .academic .school-week-report th, .academic .school-week-report td { white-space: nowrap; }
 .academic .school-week-report td:last-child { min-width: 9rem; white-space: normal; text-align: left; overflow-wrap: anywhere; }
 .academic .school-week-report thead th { position: sticky; top: 0; z-index: 1; }
-.academic .school-week-report tbody tr:nth-last-child(-n+3) { background: #f5f3fa; font-weight: 650; }
+.academic .school-week-report tbody tr:nth-last-child(-n+3) { background: var(--jb-subtle); font-weight: 650; }
 @media (max-width: 700px) {
   .academic .school-term-report tbody th { position: sticky; left: 0; background: white; }
   .academic .school-term-report thead th:first-child { position: sticky; left: 0; }

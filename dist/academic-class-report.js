@@ -46,11 +46,29 @@
       headers:['날짜','교시','예정 수업','교사','사유'],widths:[18,9,26,17,43],rows};
   }
 
+  function withoutClassEvents(view, classId) {
+    return view.getProjector({...view.plan,events:view.plan.events.filter(event=>event.scope!=='class' || event.target!==classId)});
+  }
+
+  function dayDifference(before, after) {
+    const balance=new Map();
+    for(const [day,direction] of [[before,-1],[after,1]]) for(const cell of day.lessons) {
+      const label=cell.subjectName || cell.subjectId || '미배정';
+      balance.set(label,(balance.get(label) || 0)+direction);
+    }
+    const changes=[...balance].filter(([,delta])=>delta).map(([label,delta])=>label+' '+(delta>0?'+':'')+delta+'차시');
+    return '운영 '+before.lessons.length+' → '+after.lessons.length+'차시 · '+(changes.join(', ') || '교과별 시수 변화 없음');
+  }
+
   function tables(view,gradeContext,cls) {
     const ctx = classContext(view,gradeContext,cls);
     const changes = impactTable(ctx);
     return [AcademicReport.gradeDocumentTable(ctx,'subjects'),AcademicReport.gradeDocumentTable(ctx,'days'),
       ...(changes.rows.length ? [changes] : [])];
+  }
+
+  function periodSubjects(view,gradeContext,cls,term) {
+    return AcademicReport.periodSubjectTable(classContext(view,gradeContext,cls),term);
   }
 
   function resourceTable(view) {
@@ -84,14 +102,15 @@
     const ctx = classContext(view,gradeContext,cls);
     const terms = [1,2].filter(term=>view.timetableForTerm(term));
     const state = terms.length ? terms.map(term=>term+'학기').join('·')+' 전담시간표 적용' : '학사일정과 기본시간표로 계산 중 · 전담시간표 적용 전';
-    host.innerHTML='<section class="workspace-card"><div class="panel-heading"><div><h2>학급 선택</h2><p class="hint">'+state+'</p></div>'+
+    host.innerHTML='<section class="workspace-card"><div class="panel-heading"><div><h2>'+year+'학년도 '+escape(cls.name)+' 통합 시수</h2><p class="hint">'+state+'</p></div>'+
       '<div class="button-row"><label>학급 <select data-class-picker>'+classes.map(item=>view.option(item.id,item.name,item.id===cls.id)).join('')+'</select></label>'+
       '<button class="soft-btn" type="button" data-exchange>이 학급 교시 교환</button></div></div>'+
-      '<p>'+[...ctx.summary.terms,ctx.summary.annual].map((total,i)=>(['1학기','2학기','연간'][i])+' '+total.schoolDays+'일 · '+total.periods+'차시 (전담 '+total.specialistPeriods+'차시)').join('<br>')+'</p></section>'+
-      '<div data-impact-list></div><div data-class-subjects></div><details class="workspace-card" data-resources><summary>전교 교사·특별실별 편성 시수</summary><div></div></details>';
+      '<dl class="class-totals">'+[...ctx.summary.terms,ctx.summary.annual].map((total,i)=>'<div><dt>'+['1학기','2학기','연간'][i]+'</dt><dd><strong>'+total.periods+'차시</strong><span>수업 '+total.schoolDays+'일 · 전담 '+total.specialistPeriods+'차시</span></dd></div>').join('')+'</dl></section>'+
+      '<div data-class-dates></div><div data-impact-list></div><div data-class-subjects></div><details class="workspace-card" data-resources><summary>전교 교사·특별실별 편성 시수</summary><div></div></details>';
     host.querySelector('[data-class-picker]').onchange=event=>{
       onSelect(event.target.value);
       render(view,gradeContext,event.target.value,onSelect);
+      host.querySelector('[data-class-picker]').focus({preventScroll:true});
     };
     host.querySelector('[data-exchange]').onclick=()=>AcademicClassExchange.open(view,cls);
     const resourcePanel=host.querySelector('[data-resources]');
@@ -104,6 +123,16 @@
         table.rows.map(row=>'<tr>'+row.map(value=>'<td>'+escape(value)+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>' :
         '<p>학급 수업에 배정된 담당 교사와 특별실이 없습니다.</p>';
     };
+    const days=ctx.summary.days.filter(day=>day.events.some(event=>event.scope==='class' && event.target===cls.id));
+    if(days.length) {
+      const baseline=withoutClassEvents(view,cls.id);
+      const target=host.querySelector('[data-class-dates]');
+      target.innerHTML='<section class="workspace-card"><h3>날짜별 학급 일정과 시수 변동</h3><div class="table-scroll"><table class="data-table"><thead><tr><th scope="col">날짜</th><th scope="col">학급 일정</th><th scope="col">학급 일정 반영 전 → 후</th></tr></thead><tbody>'+
+        days.map(day=>'<tr><th scope="row"><button type="button" class="link-btn" data-class-date="'+day.date+'">'+day.date+'</button></th><td>'+
+          day.events.filter(event=>event.scope==='class' && event.target===cls.id).map(event=>escape(event.title)).join(' · ')+'</td><td>'+
+          escape(dayDifference(baseline.resolveDay(cls,day.date),day))+'</td></tr>').join('')+'</tbody></table></div></section>';
+      target.onclick=event=>{const button=event.target.closest('[data-class-date]');if(button)view.openDate(button.dataset.classDate);};
+    }
     const changes = impactTable(ctx);
     if (changes.rows.length) {
       const target = host.querySelector('[data-impact-list]');
@@ -119,7 +148,7 @@
     AcademicReport.render({...ctx,host:host.querySelector('[data-class-subjects]')});
   }
 
-  const api={render,overview,tables,resourceTable,impactTable};
+  const api={render,overview,tables,periodSubjects,resourceTable,impactTable,withoutClassEvents,dayDifference};
   globalThis.AcademicClassReport=api;
   if(typeof module!=='undefined' && module.exports) module.exports=api;
 })();

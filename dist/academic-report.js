@@ -24,11 +24,11 @@
     return subjects;
   }
 
-  function subjectTable(ctx, subjects) {
+  function subjectTable(ctx, subjects, showAllTerms = false) {
     const { annual, terms } = ctx.summary;
     const targets = ctx.allocation.targets || {};
     const firstGoals = {...ctx.cls.term1Targets, ...autonomyTermGoals(ctx)};
-    const withTerms = subjects.some(subject => Number.isSafeInteger(firstGoals[subject.id]));
+    const withTerms = showAllTerms || subjects.some(subject => Number.isSafeInteger(firstGoals[subject.id]));
     const measured = (planned, target) => [planned, target ?? missing, target == null ? '—' : planned - target];
     const rows = subjects.map(subject => {
       const id = subject.id;
@@ -253,10 +253,10 @@
     return '<div class="table-scroll"><table class="data-table"><thead><tr>' + heads + '</tr></thead><tbody>' + rows + '</tbody></table></div>';
   }
 
-  function showTrace(ctx, subject) {
+  function showTrace(ctx, subject, term) {
     const { host, escape } = ctx;
     const detail = host.querySelector('#subject-trace');
-    const list = trace(ctx, subject.id);
+    const list = trace(ctx, subject.id).filter(record=>!term || (record.date < ctx.plan.secondTerm ? 1 : 2)===term);
     const changes = list.filter(row => row.changes).length;
     const label = lesson => {
       if (!lesson) return '수업 없음';
@@ -267,14 +267,14 @@
     const draw = changedOnly => {
       const records = changedOnly ? list.filter(item => item.changes) : list;
       detail.hidden = false;
-      detail.innerHTML = '<div class="panel-heading"><h3 tabindex="-1">' + escape(subject.name) +
+      detail.innerHTML = '<div class="panel-heading"><h3 tabindex="-1">' + (term ? term+'학기 ' : '연간 ') + escape(subject.name) +
         ' 편성 근거</h3><label><input type="checkbox" data-changes ' + (changedOnly ? 'checked' : '') +
         '> 변경된 교시만 보기 (' + changes + ')</label></div>' +
         (records.length ? gridHtml({ headers: ['날짜', '교시', '기본시간표', '최종 편성', '반영한 일정'],
           rows: records.map(r => [r.date, r.period, label(r.before), label(r.after), r.reason]) }, escape,
           (date, i) => '<button type="button" class="link-btn" data-date="' + records[i].date + '">' + date + '</button>')
           : '<p class="hint">해당하는 교시가 없습니다.</p>');
-      detail.querySelector('[data-changes]').onchange = e => draw(e.target.checked);
+      detail.querySelector('[data-changes]').onchange = e => {draw(e.target.checked);detail.querySelector('[data-changes]').focus();};
       detail.querySelectorAll('[data-date]').forEach(button => {
         button.onclick = () => ctx.openDate(button.dataset.date);
       });
@@ -321,9 +321,22 @@
     };
   }
 
+  const periodLabels = ['연간','1학기','2학기'];
+  function periodSubjectTable(ctx, term=0, subjects=reportSubjects(ctx), main=subjectTable(ctx,subjects,true)) {
+    const label=periodLabels[term], start=[7,1,4][term];
+    const groups=new Map(AcademicBandAllocation.evaluate(ctx.band).rows.map(row=>[row.id,row]));
+    const title=ctx.cls.name+' '+label+' 교과별 시수표';
+    return {title,sheetName:title,subtitle:ctx.year+'학년도 · '+ctx.cls.name+' · '+label+' · 단위 차시',widths:[24,30,15,15,17],
+      headers:['교과·과목','학년군 2년 배당',label+' 목표',label+' 편성','편성 − 목표'],
+      rows:main.rows.map((row,index)=>{
+        const group=groups.get(subjects[index]?.groupId);
+        const groupGoal=group ? group.group.name+' · '+(group.goal==null ? missing : group.goal+'차시') : '—';
+        return [row[0],groupGoal,row[start+1],row[start],row[start+2]];
+      })};
+  }
   function render(ctx) {
     const { host, escape } = ctx;
-    const subjects = reportSubjects(ctx), main = subjectTable(ctx, subjects), teachers = teacherTable(ctx);
+    const subjects = reportSubjects(ctx), main = subjectTable(ctx, subjects, true), teachers = teacherTable(ctx);
     const autonomy = schoolAutonomyTable(ctx);
     const adjustments = (ctx.plan.events || []).filter(e => e.category === 'adjustmentPeriod' && e.target.includes(ctx.cls.grade))
       .sort((a,b) => a.start.localeCompare(b.start));
@@ -332,12 +345,29 @@
     const pending = shortfall ? '<p class="note-line">미배정 ' + shortfall + '교시가 있어 편성 시수와 목표 차이가 달라질 수 있습니다.</p>' : '';
     const review = main.rows.some(row => row.includes('목표 확인')) ?
       '<p class="error">현재 연간 목표보다 큰 1학기 목표가 있습니다. 학기 목표를 확인하세요.</p>' : '';
-    const reportTable = gridHtml(main, escape, (name, i) => i >= subjects.length ? name :
-      '<button type="button" class="link-btn" data-subject="' + i + '" aria-controls="subject-trace">' + name + '</button>');
-    host.innerHTML = '<section class="workspace-card"><div class="panel-heading"><div><h2>' + escape(ctx.cls.name) + ' 교과별 시수표</h2>' +
-      '<p class="hint">과목을 선택하면 편성된 날짜와 변경 사유를 볼 수 있습니다.</p></div>' +
+    let term = ctx.reportTerm || 0;
+    function drawHours() {
+      const recent = !ctx.classProjection && AcademicWeek.recentEdit(ctx);
+      const formatChange = value=>typeof value==='number' && value>0 ? '+'+value : value;
+      const table=periodSubjectTable(ctx,term,subjects,main);
+      host.querySelector('[data-hours-table]').innerHTML=gridHtml(table,escape,(name,i)=>{
+        if (i>=subjects.length) return name;
+        const id=subjects[i].id;
+        const delta=recent && (term ? recent.differences[term-1][id] : recent.differences.reduce((sum,diff)=>sum+(diff[id] || 0),0));
+        const changed=delta ? '<small class="hours-change">직전 수정 '+formatChange(delta)+'차시</small>' : '';
+        return '<button type="button" class="link-btn" data-subject="'+i+'" aria-controls="subject-trace">'+name+'</button>'+changed;
+      });
+      host.querySelectorAll('[data-subject]').forEach(button=>{
+        button.onclick=()=>showTrace(ctx,subjects[Number(button.dataset.subject)],term);
+      });
+      host.querySelectorAll('[data-hours-term]').forEach(button=>button.setAttribute('aria-pressed',String(Number(button.dataset.hoursTerm)===term)));
+      host.querySelector('#subject-trace').hidden=true;
+    }
+    host.innerHTML = '<section class="workspace-card"><div class="panel-heading"><div><h2>' + ctx.year+'학년도 '+escape(ctx.cls.name) + ' 교과별 시수표</h2>' +
+      '<p class="hint">학년군 배당은 교과군 전체의 2년 목표입니다. 과목을 선택하면 해당 기간의 날짜별 편성 근거를 엽니다.</p></div>' +
       '<div class="button-row">'+(ctx.classProjection ? '' : '<button type="button" class="soft-btn" data-term-goals>학기 목표 입력</button>') +
-      '<a class="soft-btn" href="#allocation" data-band-link>학년군 배당 설정</a></div></div>' + pending + review + reportTable + '</section>' +
+      '<a class="soft-btn" href="#allocation" data-band-link>학년군 배당 설정</a></div></div>' + pending + review +
+      '<div class="hours-terms" role="group" aria-label="시수표 기간">'+periodLabels.map((label,i)=>'<button type="button" data-hours-term="'+i+'">'+label+'</button>').join('')+'</div><div data-hours-table></div></section>' +
       '<section class="workspace-card" id="subject-trace" hidden></section>' +
       (autonomy ? '<section class="workspace-card"><h2>학교자율시간 편성</h2>' + gridHtml(autonomy, escape) + '</section>' : '') +
       (adjustmentRows.length ? '<details class="workspace-card"><summary>조정기·단축기</summary>' +
@@ -346,8 +376,9 @@
       gridHtml(monthlyTable(ctx.summary), escape) + '</details>' +
       (teachers.rows.length ? '<details class="workspace-card"><summary>담당교사별 편성</summary>' +
         gridHtml(teachers, escape) + '</details>' : '');
-    host.querySelectorAll('[data-subject]').forEach(button => {
-      button.onclick = () => showTrace(ctx, subjects[Number(button.dataset.subject)]);
+    drawHours();
+    host.querySelectorAll('[data-hours-term]').forEach(button => {
+      button.onclick = () => {term=Number(button.dataset.hoursTerm);ctx.selectReportTerm(term);drawHours();};
     });
     const goalsButton=host.querySelector('[data-term-goals]');
     if (goalsButton) goalsButton.onclick = () => editTermGoals(ctx, subjects);
@@ -487,6 +518,6 @@
     downloadBlob(writer.create(report),report.title+'.'+format);
   }
 
-  globalThis.AcademicReport = { render, build, trace, eventMode, curriculumTables, gradeDocumentTable, eventPeriodTable,
+  globalThis.AcademicReport = { render, build, trace, eventMode, curriculumTables, gradeDocumentTable, periodSubjectTable, eventPeriodTable,
     bandGoalTable, threeYearTable, downloadBlob, downloadData, printData };
 })();
