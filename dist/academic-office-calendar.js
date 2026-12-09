@@ -187,15 +187,16 @@
     return weeks;
   }
 
-  function weeklyTable(ctx, dates, term) {
+  function weeklyTable(ctx, dates, term, standalone = false) {
     const activeWeekend = [5,6].filter(n => dates.some(day => day.weekday === n && day.days.some(g => g.open)));
     const columns = [0,1,2,3,4,...activeWeekend], labels = columns.map(n => weekdays[n]);
     const grades = ctx.grades.map(g => g.name);
-    const headers = ['월','주',...labels,'수업 일수',...grades,'주요 교육 활동','비고(공휴일)'];
+    const notesHeading = standalone ? '휴업일·비고' : '비고(공휴일)';
+    const headers = ['월','주',...labels,'수업 일수',...grades,'주요 교육 활동',notesHeading];
     const headerRows = [
-      [{text:'월',rowSpan:2},{text:'주',rowSpan:2},{text:'연간 수업 일수',colSpan:labels.length},
+      [{text:'월',rowSpan:2},{text:'주',rowSpan:2},{text:standalone ? '요일별 날짜' : '연간 수업 일수',colSpan:labels.length},
         {text:'수업 일수',rowSpan:2},{text:'학년별 주당 수업 시수',colSpan:grades.length},
-        {text:'주요 교육 활동',rowSpan:2},{text:'비고(공휴일)',rowSpan:2}],
+        {text:'주요 교육 활동',rowSpan:2},{text:notesHeading,rowSpan:2}],
       cells([...labels,...ctx.grades.map(g => String(g.grade))])
     ];
     const weeks = teachingWeeks(dates);
@@ -232,10 +233,28 @@
       if (weeks[i+1]?.month !== week.month && i > monthStart) merges.push({row:monthStart,col:0,rowSpan:i-monthStart+1});
     }
     const start = dates[0]?.date, end = dates.at(-1)?.date;
-    const subtitle = term+'학기' + (start ? ' ('+officialDate(start)+' ~ '+officialDate(end)+')' : '');
+    const period = start ? officialDate(start)+' ~ '+officialDate(end) : '';
+    const widths = [5,4,...columns.map(() => 4),6,...grades.map(() => 4),23,19];
+    const summaries = ctx.grades.map(g => ctx.school.byGradeId.get(g.id).terms[term-1]);
+    const dayGroups = grouped(ctx.grades, summaries.map(s => [s.schoolDays]));
+    const dayCounts = summaries.map(s => s.schoolDays);
+    const differing = dayGroups.length > 1;
+    const dayDetail = differing ? dayGroups.map(g => gradeLabel(g.grades)+' '+g.values[0]+'일').join(' · ') : '';
+    const row = rows.length, dayCol = headers.indexOf('수업 일수');
+    merges.push({row,col:0,colSpan:dayCol}, {row,col:headers.length-2,colSpan:2});
+    rows.push([term+'학기 소계', ...Array(dayCol-1).fill(''),
+      differing ? Math.min(...dayCounts)+'~'+Math.max(...dayCounts) : dayCounts[0],
+      ...summaries.map(s => s.periods), dayDetail, '']);
+    const office = {headerRows,merges,labelCols:[0],centerCols:[...headers.keys()].slice(0,-2),totalRows:[row]};
+    const unit = '수업일수(일) · 시수(차시)';
+    if (standalone) {
+      const subtitle = [ctx.schoolName, ctx.plan.year+'학년도',period,unit].filter(Boolean).join('   |   ');
+      return table(term+'학기 주별 교육과정 운영표', subtitle, headers, widths, rows,
+        {...office, standalone:true, flow:false, orientation:activeWeekend.length ? 'landscape' : 'portrait'});
+    }
+    const subtitle = [term+'학기',period,unit].filter(Boolean).join(' · ');
     return table(term+'학기 연간 교육과정 운영 계획', subtitle, headers,
-      [5,4,...columns.map(() => 4),6,...grades.map(() => 4),23,19], rows,
-      {headerRows,merges,labelCols:[0],centerCols:[...headers.keys()].slice(0,-2)});
+      widths, rows, office);
   }
 
   function summaryTable(ctx) {
@@ -256,6 +275,35 @@
   }
 
   function overview(view) { return overviewTables(data(view)); }
+  function termPlan(view, term = 1) {
+    const ctx = data(view);
+    return weeklyTable(ctx,ctx.terms[term-1],term,true);
+  }
+  function schoolPlan(view) {
+    const ctx = data(view);
+    return [...overviewTables(ctx).map(grid => {
+      return {...grid,office:{...grid.office,banner:undefined,continuePage:false}};
+    }), ...ctx.terms.map((dates,i) => weeklyTable(ctx,dates,i+1,true)), summaryTable(ctx)];
+  }
+  function gradeWeeks(view, grade) {
+    const ctx = data(view);
+    const classes = new Set((view.plan.schoolClasses || []).filter(item => item.grade === grade).map(item => item.id));
+    const gradeRow = ctx.grades.find(row => row.grade === grade);
+    const index = ctx.grades.indexOf(gradeRow);
+    const events = ctx.events.filter(event => ctx.E.appliesTo(event,gradeRow) ||
+      (event.scope === 'class' && classes.has(event.target)));
+    return ctx.terms.map(dates => teachingWeeks(dates).map((week,j) => ({
+      number:j+1, dates:week.dates.map(day => day.days[index]),
+      from:week.from, until:week.until,
+      notes:events.filter(event => endDate(event)>=week.from && event.start<=week.until).map(event => {
+        const start = event.start>week.from ? event.start : week.from;
+        const end = endDate(event)<week.until ? endDate(event) : week.until;
+        const dates = shortDate(start)+(start===end ? '' : '~'+shortDate(end));
+        const detail = eventDetail(ctx,event);
+        return dates+' '+event.title+(detail ? ' ('+detail+')' : '');
+      }).join('\n')
+    })));
+  }
   function annual(view) {
     const ctx = data(view);
     const heading = '연간 교육과정 운영 계획';
@@ -263,7 +311,7 @@
       withBanner(ctx, summaryTable(ctx), heading, true)];
   }
 
-  const api = {overview, annual};
+  const api = {overview, annual, termPlan, schoolPlan, gradeWeeks};
   globalThis.AcademicOfficeCalendar = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

@@ -514,7 +514,7 @@
       const widths = table.widths || table.headers.map(() => 1);
       const total = widths.reduce((a,b) => a+b,0);
       const cols = widths.map(w=>'<col style="width:'+100*w/total+'%">').join('');
-      return '<section class="'+section+(continuation ? ' office-continuation' : '')+'">'+
+      return '<section class="'+section+(continuation || office.flow ? ' office-continuation' : '')+'">'+
         (office.caption && !continuation ? '<h2 class="office-caption">'+display(office.caption)+'</h2>' : '')+
         (office.banner && !continuation ? '<div class="office-banner">'+display(office.banner)+'</div>' : '')+
         '<h3>'+display(table.title)+'</h3>'+(table.subtitle && !continuation ? '<p>'+display(table.subtitle)+'</p>' : '')+

@@ -39,6 +39,7 @@ Python 명령이 `python3`인 환경에서는 위의 `python`을 바꾼다. 브�
 | 정규 전담·기간·순환 수업 | [generator.html](../dist/generator.html), [app.js](../dist/app.js) | [조건 편집](../dist/settings.js), [주간 배정](../dist/engine.js), [기간 수업](../dist/visits.js), [순환 배정](../dist/rotation.js) |
 | 전담 편집창의 미저장 변경 보호 | [editor-guard.js](../dist/editor-guard.js) | `attach(dialog, hasChanges)`가 닫기·Esc와 새로고침·탭 닫기를 보호한다. 설정·기간·순환 편집기는 변경 여부를 제공하고 닫기 버튼에서 반환된 함수를 호출한다. 저장 성공은 직접 `dialog.close()`로 닫는다. |
 | 학급별·교사별·특별실별 예정 시수 | [integrated-schedule.js](../dist/integrated-schedule.js) | [학급별 보고서](../dist/academic-class-report.js)에서 반·날짜별 결과와 변경 내역을 표시하고 [학기별 학급 교시 교환](../dist/academic-class-exchange.js)을 연다. |
+| 학교 교육계획서 출력·입력 | [academic-exports.js](../dist/academic-exports.js) | [서식 편집기](../dist/academic-plan-form-editor.js)가 학년 교과 배정은 해당 학년의 `versions`에, 선택 서식의 추가 입력은 `plan.documentDetails`에 저장한다. [서식별 표 생성](../dist/academic-plan-forms.js) |
 
 ## 3. 저장된 자료와 이전 버전 읽기
 
@@ -116,11 +117,11 @@ console.log(result.ok ? result.lessons : result.message);
 | --- | --- |
 | 전담 **현재 표 출력** | 선택 주, 전체·교사·학급·특별실 보기, 대상·과목 필터와 장소 표시를 반영한 표를 한글·엑셀·인쇄로 제공한다. `weekStart`가 비면 기본 주간표, 날짜가 있으면 그 월요일의 주차다. |
 | 전담 **전체 다운로드** | 선택한 주의 전체 표와 등록한 모든 교사·반·특별실 표를 만든다. 수업이 없는 대상의 빈 표도 포함한다. `app.js`의 `buildTables`는 각 교시·요일 칸에 동시 수업 목록을 보관한다. |
-| 학사 **내보내기·인쇄 미리보기** | 자료와 대상을 고르면 해당 보고서의 표 묶음을 만든다. 교과별 시수와 개별 학급 통합 시수는 학기를 고를 수 있다. 표 선택은 묶음 중 미리볼 표를 바꾼다. 전교 통합본은 연간 자료, 자료별 한글 파일 모음은 개별 문서를 담은 ZIP이다. [출력 대상과 범위](../dist/academic-exports.js) · [표 구성](../dist/academic-export-tables.js) |
+| 학사 **내보내기·인쇄 미리보기** | 표가 여러 개면 **표 선택**으로 미리볼 표를 고르고 **이 표만 한글로 저장**할 수 있다. 기본 한글·엑셀·인쇄에는 체크한 표가 들어간다. 교육계획서 본문 묶음에서는 순서도 바꿀 수 있다. **자료별 한글 파일 모음**은 자료별 문서를 담은 ZIP이다. [출력 대상과 범위](../dist/academic-exports.js) · [표 구성](../dist/academic-export-tables.js) |
 
 학사 출력 목록에서는 **학년별 주간 시수**로 한 주의 학년별 운영 차시를, **학교자율시간 편성표**로 3~6학년의 활동과 목표 시수를 확인한다. 삭제된 **학년별 기본시간표**는 개별 출력 대상에서도 제외되었다. 전담 생성기의 **기본 주간표**는 학기별 전담 수업 배치를 출력한다.
 
-`AcademicExports.statusNote(plan)`은 여름·겨울방학의 시작·종료일 미입력을 확인한다. `withPlanStatus(tables, plan)`은 원본 표와 수치·병합 정보를 바꾸지 않고 부제에 잠정 안내를 붙인다. 출력 목록의 모든 대상, 전교 통합본과 ZIP 묶음이 이 경로를 통과하므로 미리보기·인쇄·HWPX·XLSX가 같은 상태를 표시한다. [잠정 자료 회귀 테스트](../tests/academic-export-status.test.cjs)
+`AcademicExports.statusNote(plan, term)`은 여름·겨울방학의 시작일과 종료일을 확인한다. `term === 1`이면 여름방학만 확인한다. `withPlanStatus(tables, plan, term)`은 미입력 기간이 있을 때 표의 부제에 잠정 안내를 붙인다. 미리보기·인쇄·HWPX·XLSX가 같은 표 데이터를 사용한다. [잠정 자료 회귀 테스트](../tests/academic-export-status.test.cjs)
 
 교육청 서식은 `academic-exports.js`의 `office7`, `office8`, `office9`에서 자료·대상별 표 배열을 만든다. 자료 7은 선택 학년도의 세 학년군 기준표와 선택한 학년군의 두 학년별 배당표를 담는다. 본교 시수 합계와 기준 대비 증감은 교과군 단위로 계산하며, 이전 자료에 교과군 합계만 있으면 그 값을 보존한다. [자료 7 표 생성](../dist/academic-office-allocation.js) · [미입력·0차시·이전 합계 검증](../tests/academic-office-allocation.test.cjs)
 

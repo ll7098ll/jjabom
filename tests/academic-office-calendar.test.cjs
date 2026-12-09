@@ -50,8 +50,10 @@ test('학기·월 경계에서 주별 누계를 중복 집계하지 않고 토�
   assert.equal(second.headers.includes('토'),true);
   for (const [i,table] of [first,second].entries()) {
     for (const g of view.plan.grades) {
-      const hours = table.rows.reduce((sum,row) => sum+row[table.headers.indexOf(g.name)],0);
+      const col = table.headers.indexOf(g.name);
+      const hours = table.rows.slice(0,-1).reduce((sum,row) => sum+row[col],0);
       assert.equal(hours,view.school.byGradeId.get(g.id).terms[i].periods);
+      assert.equal(table.rows.at(-1)[col],hours);
     }
   }
   const preceding = first.rows.find(row => row.at(-1).includes('대체공휴일'));
@@ -125,4 +127,41 @@ test('학기가 주말에 시작하고 실제 수업이 있으면 주말만 있�
   assert.match(first.at(-2),/일요 수업.*3학년/);
   assert.match(first.at(-1),/3학년 1일/);
   assert.equal(second.rows[1][1],2);
+});
+
+test('학교 교육계획서용 한글 자료에는 선택한 1학기 주간표와 그 학년별 소계만 들어간다', () => {
+  require('../dist/academic-exports.js');
+  const Layout = require('../dist/academic-office-layout.js');
+  const view = fixture();
+  view.schoolName = '예시초등학교';
+  view.plan.events.push({id:'spring-sat',type:'open',start:'2027-04-10',scope:'grade',target:3,title:'토요 체험'});
+  view.school = S.summary(view.plan);
+  const report = AcademicExports.printReport(view,{type:'firstTermPlan'});
+  assert.equal(report.tables.length,1);
+  const [table] = report.tables;
+  assert.match(table.subtitle,/예시초등학교.*2027학년도/);
+  assert.doesNotMatch(table.subtitle,/겨울방학|잠정/);
+  assert.equal(table.office.orientation,'landscape');
+  assert.ok(table.headers.includes('토'));
+  const weeks = table.rows.slice(0,-1), subtotal = table.rows.at(-1);
+  assert.equal(subtotal[0],'1학기 소계');
+  assert.deepEqual(table.office.totalRows,[weeks.length]);
+  const days = view.plan.grades.map(g => view.school.byGradeId.get(g.id).terms[0].schoolDays);
+  assert.equal(subtotal[table.headers.indexOf('수업 일수')],Math.min(...days)+'~'+Math.max(...days));
+  assert.ok(subtotal.at(-2).includes('3학년 '+days[2]+'일'));
+  assert.match(weeks.flat().join(' '),/토요 체험/);
+  assert.doesNotMatch(weeks.flat().join(' '),/8\.21\. 토요 수업/);
+  for (const grade of view.plan.grades) {
+    const col = table.headers.indexOf(grade.name);
+    assert.equal(subtotal[col],view.school.byGradeId.get(grade.id).terms[0].periods);
+    assert.equal(subtotal[col],weeks.reduce((sum,row) => sum+row[col],0));
+  }
+  assert.equal(Layout.grid(table).body.at(-1)[0].colSpan,table.headers.indexOf('수업 일수'));
+  view.plan.events = [];
+  view.school = S.summary(view.plan);
+  const [plain] = AcademicExports.printReport(view,{type:'firstTermPlan'}).tables;
+  assert.match(plain.subtitle,/잠정 자료.*여름방학/);
+  assert.doesNotMatch(plain.subtitle,/겨울방학/);
+  assert.equal(plain.office.orientation,'portrait');
+  assert.equal(plain.rows.at(-1)[plain.headers.indexOf('수업 일수')],view.school.byGradeId.get('grade-1').terms[0].schoolDays);
 });

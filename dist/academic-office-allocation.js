@@ -7,6 +7,16 @@
   const allocation = globalThis.AcademicBandAllocation || require('./academic-band-allocation.js');
   const sum = values => values.every(Number.isSafeInteger) ? values.reduce((a,b) => a+b, 0) : null;
 
+  function structure(year) {
+    const title = '학년군별 교육과정 편제';
+    return {title, sheetName:title, headers:['학년군','교과(군)','창의적 체험활동'], widths:[15,58,27],
+      rows:bands.map(grade => {
+        const profile = curriculum.get(grade,year);
+        return [profile.band,profile.groups.filter(group => group.id !== 'creative').map(group => group.name).join(' · '),
+          '자율·자치활동, 동아리 활동, 진로 활동'];
+      }),office:{labelCols:[0]}};
+  }
+
   function standards(year) {
     const profiles = bands.map(grade => curriculum.get(grade, year));
     const headers = profiles.flatMap(() => ['교과(군)', '기준', '증감 범위']);
@@ -81,7 +91,7 @@
       headers, widths:[18,20,12,17,17,12,10], rows, office:{headerRows, merges, totalRows, centerCols:headers.map((_,i) => i)}};
   }
 
-  const api = {standards, cohort};
+  const api = {structure, standards, cohort};
   globalThis.AcademicOfficeAllocation = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

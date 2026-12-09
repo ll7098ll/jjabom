@@ -40,12 +40,13 @@
       '<hh:shadow type="NONE" color="#B2B2B2" offsetX="10" offsetY="10"/></hh:charPr>';
   }
 
-  function paraStyle(id, alignment, before, after, spacing, fill = 1, inset = 0) {
+  function paraStyle(id, alignment, before, after, spacing, fill = 1, inset = 0, keepWithNext = false) {
     const margins = [['intent', 0], ['left', inset], ['right', inset], ['prev', before], ['next', after]]
       .map(([tag, n]) => '<hc:' + tag + ' value="' + n + '" unit="HWPUNIT"/>').join('');
     return '<hh:paraPr id="' + id + '" tabPrIDRef="0" condense="0" fontLineHeight="0" snapToGrid="0" suppressLineNumbers="0" checked="0">' +
       '<hh:align horizontal="' + alignment + '" vertical="BASELINE"/><hh:heading type="NONE" idRef="0" level="0"/>' +
-      '<hh:breakSetting breakLatinWord="BREAK_WORD" breakNonLatinWord="BREAK_WORD" widowOrphan="0" keepWithNext="0" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/>' +
+      '<hh:breakSetting breakLatinWord="BREAK_WORD" breakNonLatinWord="BREAK_WORD" widowOrphan="0" keepWithNext="' +
+      Number(keepWithNext) + '" keepLines="0" pageBreakBefore="0" lineWrap="BREAK"/>' +
       '<hh:autoSpacing eAsianEng="0" eAsianNum="0"/><hh:margin>' + margins + '</hh:margin>' +
       '<hh:lineSpacing type="PERCENT" value="' + spacing + '" unit="HWPUNIT"/>' +
       '<hh:border borderFillIDRef="' + fill + '" offsetLeft="0" offsetRight="0" offsetTop="0" offsetBottom="0" connect="0" ignoreMargin="0"/></hh:paraPr>';
@@ -65,10 +66,11 @@
       charStyle(4, 900, '#000000', false) + charStyle(5, 900, '#000000', true) +
       charStyle(6, 1150, '#000000', true) + charStyle(7, 1050, '#FFFFFF', true) + charStyle(8, 900, '#C00000', false) +
       '</hh:charProperties><hh:tabProperties itemCnt="1"><hh:tabPr id="0" autoTabLeft="0" autoTabRight="0"/></hh:tabProperties>' +
-      numbering + '<hh:paraProperties itemCnt="8">' + paraStyle(0, 'LEFT', 0, 0, 125) + paraStyle(1, 'CENTER', 0, 0, 135) +
+      numbering + '<hh:paraProperties itemCnt="10">' + paraStyle(0, 'LEFT', 0, 0, 125) + paraStyle(1, 'CENTER', 0, 0, 135) +
       paraStyle(2, 'LEFT', 0, 350, 135) + paraStyle(3, 'LEFT', 0, 650, 135) +
       paraStyle(4, 'CENTER', 300, 500, 150, 6, 1200) + paraStyle(5, 'LEFT', 380, 200, 115) +
-      paraStyle(6, 'CENTER', 0, 0, 110) + paraStyle(7, 'LEFT', 0, 0, 110) + '</hh:paraProperties>' +
+      paraStyle(6, 'CENTER', 0, 0, 110) + paraStyle(7, 'LEFT', 0, 0, 110) +
+      paraStyle(8, 'LEFT', 620, 200, 115, 1, 0, true) + paraStyle(9, 'LEFT', 0, 170, 110, 1, 0, true) + '</hh:paraProperties>' +
       '<hh:styles itemCnt="1"><hh:style id="0" type="PARA" name="바탕글" engName="Normal" paraPrIDRef="0" charPrIDRef="0" nextStyleIDRef="0" langID="1042" lockForm="0"/></hh:styles></hh:refList>' +
       '<hh:compatibleDocument targetProgram="HWP201X"><hh:layoutCompatibility/></hh:compatibleDocument>' +
       '<hh:docOption><hh:linkinfo path="" pageInherit="0" footnoteInherit="0"/></hh:docOption><hh:trackchageConfig flags="56"/></hh:head>';
@@ -178,10 +180,11 @@
         if (table.office.caption) headings.push([table.office.caption, 6, 2]);
         if (table.office.banner) headings.push([table.office.banner, 7, 4]);
       }
-      headings.push([table.title, office ? 0 : 1, office ? 5 : 2]);
-      if (table.subtitle && !continued) headings.push([table.subtitle, office ? 4 : 2, office ? 7 : 3]);
+      const standalone = table.office?.standalone;
+      headings.push([table.title, standalone ? 6 : office ? 0 : 1, standalone ? 8 : office ? 5 : 2]);
+      if (table.subtitle && !continued) headings.push([table.subtitle, office ? 4 : 2, standalone ? 9 : office ? 7 : 3]);
       const heading = headings.map(([label, char, para], n) => paragraph((first && !n ? setup : '') + textRun(label, char),
-        para, !first && !continued && !n)).join('');
+        para, !first && !continued && !table.office?.flow && !n)).join('');
       const contents = table.headers ? gridTable(table, start + index, pageWidth) : timetable(table, start + index);
       const anchor = '<hp:run charPrIDRef="0">' + contents + '<hp:t/></hp:run>';
       return heading + paragraph(anchor);

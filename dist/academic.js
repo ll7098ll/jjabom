@@ -521,7 +521,7 @@
       const report=AcademicExports.printReport(view,exportOptions(view));
       if (!report) {host.textContent='출력할 자료가 없습니다.';return;}
       AcademicReport.printData(report,host,escape);
-      if (report.tables[0].office?.caption) return;
+      if (report.tables[0].office?.caption || report.tables[0].office?.standalone) return;
       const logo=document.createElement('img');
       logo.className='print-brand';logo.src='jjabom-logo.svg';logo.alt='짜봄';logo.width=72;logo.height=24;
       const heading=document.createElement('h1');
