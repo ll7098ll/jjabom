@@ -45,6 +45,7 @@
     draft.timeRules ??= [];
     draft.rooms ??= [];
     const meta = sections[section];
+    const term = context.term ?? draft.integration?.term;
     const items = draft[section] ?? [];
     let selectedId = items.some(item => item.id === focusId) ? focusId : items[0]?.id;
     let openRuleId = focusId ?? null;
@@ -95,6 +96,27 @@
       else delete req.roomId;
     }
 
+    function assignmentScope(teacher) {
+      return teacher?.assignmentMode === 'separate' ? term + '학기' : '1·2학기 공통';
+    }
+
+    function teacherTermControl(teacher) {
+      const separate = teacher.assignmentMode === 'separate';
+      const otherTerm = 3 - term;
+      const merging = !separate && model.teachers.find(row => row.id === teacher.id)?.assignmentMode === 'separate';
+      const help = separate
+        ? `${term}학기 담당 수업을 입력하세요. 이 학기에 맡은 수업이 없으면 배정을 비워 두세요.`
+        : merging ? `저장하면 이 교사의 ${otherTerm}학기 담당 수업도 아래 ${term}학기 배정으로 바뀝니다.`
+          : '담당 반·과목, 주당 시수와 특별실을 두 학기에 함께 사용합니다.';
+      return `<div class="tts-term-control">
+        <label class="tts-field"><span>담당 수업 적용 학기</span><select data-assignment-mode aria-describedby="tts-term-help">
+          <option value="shared" ${separate ? '' : 'selected'}>1·2학기 공통</option>
+          <option value="separate" ${separate ? 'selected' : ''}>학기별로 다르게</option></select></label>
+        <p class="tts-help" id="tts-term-help">${help}</p>
+        ${separate && context.editOtherTerm ? `<button class="tts-btn" type="button" data-do="edit-other-term">저장하고 ${otherTerm}학기 담당 수업 편집</button>` : ''}
+      </div>`;
+    }
+
     function assignments(item) {
       const rows = related(item);
       const forTeacher = section === 'teachers';
@@ -103,7 +125,10 @@
       const choices = forTeacher ? draft.subjects : draft.teachers;
       const ready = draft.classes.length > 0 && choices.length > 0;
       const message = ready ? '아직 배정된 수업이 없습니다.' : `수업을 배정하려면 학급과 ${forTeacher ? '과목을' : '교사를'} 먼저 등록하세요.`;
-      return `<section class="tts-section"><div class="tts-section-head"><h3>${forTeacher ? '담당 수업' : '수업 배정'}</h3><span class="tts-metadata" data-total>주 ${rows.reduce((sum, req) => sum + Number(req.hours || 0), 0)}시간</span></div>
+      const title = forTeacher ? '담당 수업' : '수업 배정';
+      const scope = term && forTeacher ? assignmentScope(item) + ' ' : '';
+      return `<section class="tts-section"><div class="tts-section-head"><h3>${scope}${title}</h3><span class="tts-metadata" data-total>주 ${rows.reduce((sum, req) => sum + Number(req.hours || 0), 0)}시간</span></div>
+        ${term && forTeacher ? teacherTermControl(item) : ''}
         ${rows.length ? `<div class="tts-assign-head" aria-hidden="true"><span>학급</span><span>${label}</span><span>주당 시수</span><span>특별실</span></div>
           ${rows.map(req => `<div class="tts-assign-row" data-row="${escape(req.id)}">
             <label class="tts-assign-field"><span>학급</span><select data-field="classId" aria-label="배정 학급">${options(draft.classes, req.classId)}</select></label>
@@ -111,7 +136,8 @@
             <label class="tts-assign-field"><span>주당 시수</span><input type="number" data-field="hours" min="1" max="40" step="1" value="${escape(req.hours)}" aria-label="주당 시수"></label>
             <label class="tts-assign-field"><span>특별실</span><select data-field="roomId" aria-label="수업 장소">${roomOptions(req.roomId)}</select></label>
             <button type="button" class="tts-icon-btn tts-remove-row" data-do="remove-row" aria-label="수업 배정 삭제">${icon('trash')}</button>
-            <label class="tts-pair"><input type="checkbox" data-field="consecutive" ${req.consecutive ? 'checked' : ''}>2차시씩 연속 편성</label>
+            <div class="tts-row-options"><label class="tts-pair"><input type="checkbox" data-field="consecutive" ${req.consecutive ? 'checked' : ''}>2차시씩 연속 편성</label>
+              ${term && !forTeacher ? `<span class="tts-row-term">${assignmentScope(draft.teachers.find(t => t.id === req.teacherId))}</span>` : ''}</div>
           </div>`).join('')}` : `<p class="tts-empty">${message}</p>`}
         <button type="button" class="tts-inline-add" data-do="add-row" ${ready ? '' : 'disabled'}>${icon('plus')}수업 배정 추가</button>
         ${draft.integration && ready ? `<fieldset class="tts-bulk"><legend>학년 전체 반에 배정</legend>
@@ -127,7 +153,8 @@
       if (!draft.integration) return '';
       const courses = new Map();
       for (const grade of grades) for (const subject of AcademicCurriculum.get(grade,draft.integration.year).subjects) courses.set(subject.id,subject);
-      const selected = item.academicSubjectId ?? (courses.has(item.id) ? item.id : '');
+      const originId = item.assignmentSubjectId || item.id;
+      const selected = item.academicSubjectId ?? (courses.has(originId) ? originId : '');
       return `<label class="tts-field"><span>시수를 반영할 교육과정 과목</span><select data-academic-subject>
         <option value="">미지정</option>${options([...courses.values()], selected)}</select></label>`;
     }
@@ -426,7 +453,7 @@
       body.querySelector('.tts-list-item[aria-pressed="true"]')?.focus();
     }
 
-    function save() {
+    function save(openOtherTerm = false) {
       if (section === 'conditions') {
         for (const rule of draft.timeRules) {
           const missingTime = !rule.slots.length;
@@ -507,6 +534,7 @@
       const errorSaving = onSave(result);
       if (typeof errorSaving === 'string') { feedback.textContent = errorSaving; return; }
       dialog.close();
+      if (openOtherTerm) context.editOtherTerm(selectedId);
     }
 
     dialog.addEventListener('focusin', event => {
@@ -535,6 +563,10 @@
         }
       } else if (input.matches('[data-academic-subject]')) {
         item.academicSubjectId = input.value;
+      } else if (input.matches('[data-assignment-mode]')) {
+        item.assignmentMode = input.value;
+        render();
+        body.querySelector('[data-assignment-mode]').focus();
       } else if (input.matches('[data-class-grade]')) {
         if (input.value) item.grade = Number(input.value);
         else delete item.grade;
@@ -601,6 +633,10 @@
           if (input.checked) req.consecutive = true;
           else delete req.consecutive;
         } else req[key] = key === 'hours' ? input.valueAsNumber : input.value;
+        if (term && key === 'teacherId') {
+          input.closest('[data-row]').querySelector('.tts-row-term').textContent =
+            assignmentScope(draft.teachers.find(t => t.id === req.teacherId));
+        }
         const total = related(item).reduce((sum, row) => sum + (Number(row.hours) || 0), 0);
         body.querySelector('[data-total]').textContent = `주 ${total}시간`;
       } else if (input.matches('[data-periods]')) {
@@ -629,6 +665,7 @@
       switch (button.dataset.do) {
         case 'close': dialog.close(); break;
         case 'save': save(); break;
+        case 'edit-other-term': save(true); break;
         case 'select': select(button.dataset.id); focusListItem(); break;
         case 'add': {
           const base = '새 ' + meta.singular;

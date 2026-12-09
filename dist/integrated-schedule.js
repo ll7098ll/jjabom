@@ -60,10 +60,11 @@
     }
     // An arbitrary visit/rotation title is a display label. Only a selected
     // course or an explicit curriculum reference supplies its subject credit.
-    const canonical = profile.subjects.find(s => s.id === source.subjectId) ||
+    const originId = subject?.assignmentSubjectId || source.subjectId;
+    const canonical = profile.subjects.find(s => s.id === originId) ||
       profile.subjects.find(s => subject && s.name.replace(/\s/g, '') === subject.name.replace(/\s/g, ''));
     if (canonical) return {subjectId: canonical.id, subjectName: canonical.name};
-    if (subject) return {subjectId: 'custom:' + subject.id, subjectName: subject.name};
+    if (subject) return {subjectId: 'custom:' + originId, subjectName: subject.name};
     return {subjectId: null, subjectName: ''};
   }
 

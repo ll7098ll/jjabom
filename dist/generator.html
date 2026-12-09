@@ -21,6 +21,7 @@
   <script defer src="engine.js"></script>
   <script defer src="room-allocations.js"></script>
   <script defer src="school-workspace.js"></script>
+  <script defer src="standalone-terms.js"></script>
   <script defer src="integrated-schedule.js"></script>
   <script defer src="settings.js"></script>
   <script defer src="visit-editor.js"></script>
@@ -68,8 +69,10 @@
     <main id="content" tabindex="-1">
       <section class="generator-intro" aria-labelledby="hero-title">
         <div><h1 id="hero-title">전담시간표 편성</h1><p>교사와 학급의 수업을 배정하고 학기 시수를 확인하세요.</p></div>
-        <div id="school-term" hidden><strong id="school-year-label"></strong><label>편성 학기 <select id="timetable-term"><option value="1">1학기</option><option value="2">2학기</option></select></label></div>
-        <span id="standalone-label"></span>
+        <div id="school-term" hidden>
+          <strong id="school-year-label"></strong><span id="standalone-label"></span>
+          <label>편성 학기 <select id="timetable-term"><option value="1">1학기</option><option value="2">2학기</option></select></label>
+        </div>
       </section>
       <section class="generation-flow" aria-label="전담 편성 순서">
         <div class="generation-step"><h2>배정 조건</h2>

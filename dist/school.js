@@ -142,12 +142,12 @@
     $('previous').disabled = !previous;
     $('copy-hint').textContent = previous ? (year - 1) + '학년도 ' + previous.schoolName + '의 학급·교시·교사·특별실 정보를 올해 입력란으로 가져옵니다.'
       : '이 브라우저에 ' + (year - 1) + '학년도 학교 기본정보가 없습니다.';
-    const legacy = W.legacyTimetable()?.model;
-    const linked = profile.legacyImported || W.loadTimetable(year, 1);
-    $('legacy').disabled = !legacy || Boolean(linked);
-    $('legacy-source').hidden = !legacy;
-    $('legacy-hint').textContent = linked ? year + '학년도 1학기에 전담표가 이미 저장되어 있습니다.'
-      : legacy ? '이 브라우저의 독립 전담표를 ' + year + '학년도 1학기에 연결합니다.' : '이 브라우저에 연결할 독립 전담표가 없습니다.';
+    const legacy = W.legacyTimetable();
+    const importIssue = W.legacyImportIssue(year, legacy);
+    $('legacy').disabled = Boolean(importIssue);
+    $('legacy-source').hidden = !legacy?.model;
+    $('legacy-hint').textContent = importIssue || '독립 전담표를 ' + year + '학년도 ' +
+      (legacy.secondTerm ? '1·2학기' : '1학기') + ' 편성안으로 가져옵니다.';
     $('save-state').textContent = revision ? year + '학년도 · 이 기기에 저장됨' : year + '학년도 · 학교 기본정보를 입력하세요.';
   }
   function collect() {
@@ -177,6 +177,10 @@
         }
         const cap = row.querySelector('.weekly-cap input');
         if (cap?.value) item.maxWeeklyHours = cap.valueAsNumber;
+        if (type === 'teachers') {
+          const teacher = profile.teachers.find(entry => entry.id === item.id);
+          if (teacher?.assignmentMode) item.assignmentMode = teacher.assignmentMode;
+        }
         return item;
       }).filter(item => item.name);
     return next;
@@ -253,7 +257,12 @@
             const prior = current[type].find(row => row.name === item.name && row.grade === item.grade && !used.has(row.id));
             const id = prior?.id || unique(type);
             used.add(id);
-            return { ...item, id };
+            const copied = { ...item, id };
+            if (type === 'teachers' && prior) {
+              if (prior.assignmentMode) copied.assignmentMode = prior.assignmentMode;
+              else delete copied.assignmentMode;
+            }
+            return copied;
           });
         }
         render(); changed();
@@ -266,11 +275,14 @@
       const { next, legacy } = W.migration(year, draft);
       const lines = [['학급', next.classes], ['교사', next.teachers], ['특별실', next.rooms]].map(([label, rows]) =>
         label + ' ' + rows.length + '개 · ' + (rows.map(row => row.name).join(', ') || '없음'));
-      const message = [year + '학년도 1학기에 이전 전담표를 연결합니다.', ...lines,
-        '담당 수업 ' + (legacy.model.requirements || []).length + '건. 연결 후 전담시간표에서 확인하고 학사일정에 적용하세요.'].join('\n');
+      const termLabel = legacy.secondTerm ? '1·2학기' : '1학기';
+      const counts = [legacy, legacy.secondTerm].filter(Boolean).map((snapshot, i) =>
+        (i + 1) + '학기 담당 수업 ' + (snapshot.model.requirements?.length || 0) + '건');
+      const message = [year + '학년도 ' + termLabel + '에 이전 전담표를 연결합니다.', ...lines, ...counts,
+        '연결 후 전담시간표에서 확인하고 학사일정에 적용하세요.'].join('\n');
       review('이전 전담표 연결', message, () => {
         profile = W.importLegacy(year, draft, revision); revision = profile.revision; dirty = false; render();
-        $('save-state').textContent = '이전 전담표를 ' + year + '학년도 1학기에 연결했습니다.';
+        $('save-state').textContent = '이전 전담표를 ' + year + '학년도 ' + termLabel + '에 연결했습니다.';
       }, '이 학년도에 연결', $('legacy'));
     } catch (e) { error(e.message, 'tools-error'); }
   };
@@ -316,7 +328,7 @@
       const terms = document.createElement('ul');
       backup.terms.forEach((term, i) => {
         const item = document.createElement('li');
-        item.textContent = (i + 1) + '학기 전담표 · ' + (term ? (term.confirmed ? '편성안과 적용본' : '편성안만 있음') : '빈 상태로 복원');
+        item.textContent = (i + 1) + '학기 전담표 · ' + (term ? (term.confirmed ? '편성안과 적용본' : '편성안만 있음') : '저장된 편성안 없음');
         terms.append(item);
       });
       const after = document.createElement('p');

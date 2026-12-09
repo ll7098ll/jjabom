@@ -49,12 +49,14 @@ Python 명령이 `python3`인 환경에서는 위의 `python`을 바꾼다. 브�
 | `sigan.academic.v2.<연도>` | 해당 학년도의 일정, 학년별 시간표 버전, 교시 조정과 학급별 예외. 기존 `sigan.academic.v1.<연도>`도 읽는다. |
 | `sigan.school.timetable.v1.<연도>.<학기>` | 초안 `model`·`result`, 조회할 주의 월요일 `weekStart`, 장소 표시 설정 `showLocations`, 마지막 적용본 `confirmed` |
 | `sigan.academic.band.v1.<첫 연도>.<낮은 학년>` | 같은 학생 집단의 2개년 배당. 2027학년도 3학년과 2028학년도 4학년은 `2027.3`을 공유한다. |
-| `sigan.timetable.v1` | 독립 생성기의 모델·시간표·조회 설정 |
+| `sigan.timetable.v1` | 독립 생성기의 1학기 모델·시간표·조회 설정과 선택적 2학기 편성안 `secondTerm` |
 | `sigan.school.activeYear`, `sigan.academic.view`, `jjabom.home.last-view.v1.<연도>` | 선택 학년도, 학사 화면 연도·월, 홈에서 이어갈 최근 업무 |
 
 **이전 학사 화면과 자료.** 학년별 기본시간표 편집 메뉴는 제거되었다. 예전 즐겨찾기 `#week`와 홈의 최근 업무 값 `week`는 교과별 시수표 `#report`로 연결한다. 학년·학급의 `versions[].week`에는 적용일별 수업 칸이 남아 있다. 기존 교과·교사 배정은 날짜별 시수, 전담 배정 가능 교시, 학급 교시 교환, 백업 복원에서 계속 읽는다. 새 학교에서는 요일별 운영 교시를 입력하고 교과가 비어 있는 칸은 미배정으로 집계한다. [학년 자료 읽기](../dist/academic-grades.js) · [학교·전담 연동](../dist/school-workspace.js)
 
-**독립 생성기 자료 이전.** `importLegacy`는 독립 생성기 자료를 선택한 학교의 1학기 초안으로 가져온다. 학급과 교사의 연결을 맞추고 `confirmed`는 비워 둔다. 이전 전담 모델을 읽을 때는 선택 목록인 `rooms`, `visits`가 없는 경우와 학급의 명시적 `grade`가 없는 경우도 처리한다. `gradeOf`는 예전 학급 이름인 `3학년 1반`, `3-1`에서 학년을 복원한다.
+**교사별 담당 수업.** 교사의 `assignmentMode`가 `shared`이면 공통 배정을 수정할 때 두 학기 초안에 반영한다. `separate`이면 현재 학기의 `requirements`만 수정한다. 시간표 생성기는 선택한 학기의 배정만 읽는다. 모드가 없는 이전 자료는 두 학기에 저장된 배정을 비교해 교사별 차이를 보존한다. 독립 생성기도 같은 배정 함수를 사용한다. [학교 저장소](../dist/school-workspace.js) · [독립 생성기 저장 형식](../dist/standalone-terms.js) · [학기 전환 테스트](../tests/standalone-terms.test.cjs)
+
+**독립 생성기 자료 이전.** `importLegacy`는 독립 생성기에 저장된 각 학기의 편성안을 해당 학기의 학교 초안으로 가져온다. 학기 구분이 없던 자료는 1학기로 가져온다. 학급과 교사의 연결을 맞추고 `confirmed`는 비워 둔다. 이전 전담 모델을 읽을 때는 선택 목록인 `rooms`, `visits`가 없는 경우와 학급의 명시적 `grade`가 없는 경우도 처리한다. `gradeOf`는 예전 학급 이름인 `3학년 1반`, `3-1`에서 학년을 복원한다.
 
 **여러 자료를 함께 저장하는 경로.** 학교 정보 수정은 두 학기의 초안·적용본과 학사 자료에서 사용 중인 ID를 확인한다. 전담 모델의 `integration.revision`이 학교 정보의 현재 수정 번호와 다르면 저장을 중단한다. `commit(entries)`는 먼저 값을 직렬화하고 쓰기 도중 용량 오류가 나면 이번에 쓴 키를 역순으로 복구한다. 다른 창에서 자료를 바꿨다는 메시지가 나오면 화면을 새로 고쳐 최신 자료에서 변경을 재현한다.
 

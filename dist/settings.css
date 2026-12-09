@@ -203,6 +203,10 @@ body:has(.tts-dialog[open]) { overflow: hidden; }
 .tts-bulk legend { font-weight:bold; }
 .tts-bulk label { display:grid; gap:4px; font-size:.85rem; }
 .tts-bulk input { width:6em; }
-.tts-assign-row .tts-pair { grid-column:1/-1; justify-self:start; }
+.tts-row-options { grid-column:1/-1; display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:4px 10px; }
+.tts-row-term { font-size:.8rem; color:var(--tts-muted); }
+.tts-term-control { margin-bottom:14px; }
+.tts-term-control .tts-field { max-width:17rem; }
+.tts-term-control .tts-btn { margin-top:8px; }
 .tts-pair,.tts-bulk .tts-pair { display:inline-flex; gap:5px; align-items:center; color:var(--jb-ink); font-size:.8rem; }
 .tts-pair input,.tts-bulk .tts-pair input { width:auto; }

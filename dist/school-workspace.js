@@ -82,6 +82,8 @@
     if (profile.teachers.some(t => t.maxWeeklyHours != null &&
         (!Number.isInteger(t.maxWeeklyHours) || t.maxWeeklyHours < 0 || t.maxWeeklyHours > 40)))
       throw new Error('전담교사의 주당 상한은 0~40차시로 입력하거나 비워 두세요.');
+    if (profile.teachers.some(t => t.assignmentMode != null && !['shared', 'separate'].includes(t.assignmentMode)))
+      throw new Error('전담교사의 담당 수업을 두 학기 공통 또는 학기별로 선택하세요.');
     if (profile.rooms.some(room => room.capacity != null && TimetableVisits.isAuditorium(room) &&
         (!Number.isSafeInteger(room.capacity) || room.capacity < 1)))
       throw new Error('강당의 한 교시 최대 학급 수는 1 이상의 정수로 입력하세요.');
@@ -121,6 +123,7 @@
     const row = { id: item.id, name: item.name };
     if (type === 'classes') row.grade = item.grade || TimetableEngine.gradeOf(item);
     if (type === 'teachers' && item.maxWeeklyHours != null) row.maxWeeklyHours = item.maxWeeklyHours;
+    if (type === 'teachers' && item.assignmentMode != null) row.assignmentMode = item.assignmentMode;
     if (type === 'rooms') {
       if (item.kind != null) row.kind = item.kind;
       if (item.capacity != null && TimetableVisits.isAuditorium(item)) row.capacity = item.capacity;
@@ -197,6 +200,7 @@
     const old = read(profile.year);
     if (expectedRevision !== null && (old?.revision || 0) !== expectedRevision)
       throw new Error('다른 화면에서 학교 정보가 변경되었습니다. 새로고침한 뒤 다시 저장하세요.');
+    if (!old) profile = {...profile, teachers:profile.teachers.map(t => ({...t, assignmentMode:t.assignmentMode || 'shared'}))};
     if (old && old.schoolName === profile.schoolName && [...catalog,'gradeHours'].every(key => JSON.stringify(old[key]) === JSON.stringify(profile[key]))) {
       commit([[activeKey, profile.year]]);
       return old;
@@ -217,9 +221,97 @@
     commit([[profileKey(next.year), next], [planKey(next.year), storedPlan(plan)], [activeKey, next.year]]);
     return next;
   }
-  function syncModel(year, model, term = 1) {
-    const profile = read(year);
-    if (!profile) return model;
+  function teacherRows(model, teacherId) {
+    return (model?.requirements || []).filter(row => row.teacherId === teacherId);
+  }
+  const subjectOrigin = subject => subject.assignmentSubjectId || subject.id;
+  const subjectDefinition = subject => subject && JSON.stringify([
+    subject.name, Object.hasOwn(subject, 'academicSubjectId'), subject.academicSubjectId, subject.academicByGrade
+  ]);
+  function availableId(id, used) {
+    let candidate = id;
+    for (let i = 2; used.has(candidate); i++) candidate = id + '-' + i;
+    return candidate;
+  }
+  function sameLegacyAssignments(first, second, teacherId) {
+    const signature = model => teacherRows(model, teacherId).map(row => {
+      const subject = model.subjects.find(s => s.id === row.subjectId);
+      return JSON.stringify([row.classId, row.subjectId, subjectDefinition(subject),
+        row.hours, row.roomId || '', Boolean(row.consecutive)]);
+    }).sort();
+    return JSON.stringify(signature(first)) === JSON.stringify(signature(second));
+  }
+  function replaceTeacherRows(target, source, teacherIds, inheritSubjects = false) {
+    if (!teacherIds.size) return target;
+    const requirements = target.requirements.filter(row => !teacherIds.has(row.teacherId));
+    const ids = new Set(requirements.map(row => row.id));
+    const subjects = new Map(target.subjects.map(subject => [subject.id, subject]));
+    const sourceSubjects = new Map(source.subjects.map(subject => [subject.id, subject]));
+    const usedSubjects = new Set([...requirements, ...(target.timeRules || []), ...(target.visits || []),
+      ...(target.rotations || [])].map(row => row.subjectId));
+    const replacedSubjects = new Set(target.requirements.filter(row => teacherIds.has(row.teacherId)).map(row => row.subjectId));
+    const linked = new Map();
+    function linkSubject(id) {
+      const subject = sourceSubjects.get(id);
+      if (!subject) return id;
+      if (linked.has(id)) return linked.get(id);
+      const origin = subjectOrigin(subject), definition = subjectDefinition(subject);
+      const candidates = [...subjects.values()];
+      const related = candidates.filter(item => subjectOrigin(item) === origin);
+      const exact = related.find(item => subjectDefinition(item) === definition);
+      // Independently created courses can be reused when both already credit the same explicit curriculum course.
+      const equivalent = !exact && subject.academicSubjectId && candidates.find(item =>
+        !usedSubjects.has(item.id) && subjectDefinition(item) === definition);
+      const editable = related.find(item => !usedSubjects.has(item.id) && (inheritSubjects || replacedSubjects.has(item.id)));
+      const localId = exact?.id || equivalent?.id || editable?.id || availableId(origin, subjects);
+      if (!exact) {
+        const local = {...copy(subject), id:localId};
+        if (localId === origin) delete local.assignmentSubjectId;
+        else local.assignmentSubjectId = origin;
+        subjects.set(localId, local);
+      }
+      usedSubjects.add(localId);
+      linked.set(id, localId);
+      return localId;
+    }
+    for (const row of source.requirements) {
+      if (!teacherIds.has(row.teacherId)) continue;
+      // A formerly shared row can now belong to a different teacher in the other term.
+      const id = availableId(row.id, ids);
+      requirements.push({ ...row, id, subjectId:linkSubject(row.subjectId) });
+      ids.add(id);
+    }
+    return { ...target, subjects:[...subjects.values()], requirements };
+  }
+  function prepareTermAssignments(activeModel, savedModel, peerModel) {
+    const peers = new Map((peerModel?.teachers || []).map(t => [t.id, t]));
+    const teachers = activeModel.teachers.map(teacher => {
+      const mode = teacher.assignmentMode || peers.get(teacher.id)?.assignmentMode ||
+        (savedModel && peerModel && !sameLegacyAssignments(savedModel, peerModel, teacher.id) ? 'separate' : 'shared');
+      return {...teacher, assignmentMode:mode};
+    });
+    const active = {...activeModel, teachers};
+    if (savedModel || !peerModel) return active;
+    return replaceTeacherRows(active, peerModel, new Set(teachers.filter(t => t.assignmentMode === 'shared').map(t => t.id)), true);
+  }
+  function reconcileTermAssignments(before, after, peerModel) {
+    const modes = new Map(after.teachers.map(t => [t.id, t.assignmentMode || 'shared']));
+    const previous = new Map((before?.teachers || []).map(t => [t.id, t.assignmentMode || 'shared']));
+    const beforeSubjects = new Map((before?.subjects || []).map(subject => [subject.id, subject]));
+    const editedSubjects = new Set(after.subjects.filter(subject =>
+      subjectDefinition(beforeSubjects.get(subject.id)) !== subjectDefinition(subject)).map(subject => subject.id));
+    const changed = new Set();
+    for (const [id, mode] of modes) {
+      const rows = teacherRows(after, id);
+      if (mode === 'shared' && (previous.get(id) !== 'shared' ||
+          rows.some(row => editedSubjects.has(row.subjectId)) ||
+          JSON.stringify(teacherRows(before, id)) !== JSON.stringify(rows))) changed.add(id);
+    }
+    for (const [id, mode] of previous) if (mode === 'shared' && !modes.has(id)) changed.add(id);
+    const teachers = peerModel.teachers.map(t => modes.has(t.id) ? {...t, assignmentMode:modes.get(t.id)} : t);
+    return replaceTeacherRows({...peerModel, teachers}, after, changed);
+  }
+  function schoolModel(year, model, term, profile) {
     const plan = academicPlan(year, profile);
     const current = model ? copy(model) : {
       subjects: [{ id: 'english', name: '영어', color: 'mint' }, { id: 'science', name: '과학', color: 'blue' },
@@ -253,6 +345,12 @@
     current.periods = Math.max(1, Math.min(8, Math.max(...Object.values(current.integration.grades).flatMap(g => g.hours))));
     return current;
   }
+  function syncModel(year, model, term = 1) {
+    const profile = read(year);
+    if (!profile) return model;
+    const peer = loadTimetable(year, 3 - term)?.model;
+    return prepareTermAssignments(schoolModel(year, model, term, profile), model, peer);
+  }
   function saveTimetable(year, payload, term = 1) {
     const old = read(year);
     if (!old || ![1, 2].includes(term) || !payload?.model) throw new Error('학교 기본정보와 학기를 확인하세요.');
@@ -263,20 +361,44 @@
     validateProfile(next);
     const changed = catalog.some(type => JSON.stringify(old[type]) !== JSON.stringify(next[type]));
     if (model.integration?.revision != null && model.integration.revision !== old.revision)
-      throw new Error('학교 기본정보가 변경되었습니다. 새로고침한 뒤 다시 편성하세요.');
-    checkResourceChanges(year, old, next, [1, 2].map(n => n === term ? payload : loadTimetable(year, n)));
+      throw new Error('학교 기본정보 또는 두 학기 공통 수업이 변경되었습니다. 새로고침한 뒤 다시 편성하세요.');
+    const peerTerm = 3 - term, peer = loadTimetable(year, peerTerm);
+    const stored = loadTimetable(year, term);
+    const before = prepareTermAssignments(schoolModel(year, stored?.model, term, old), stored?.model, peer?.model);
+    const previousPeer = prepareTermAssignments(schoolModel(year, peer?.model, peerTerm, old), peer?.model, before);
+    const peerModel = reconcileTermAssignments(before, model, previousPeer);
+    const peerAssignmentsChanged = ['requirements','subjects'].some(key =>
+      JSON.stringify(peerModel[key]) !== JSON.stringify(previousPeer[key]));
+    // Until first opened, a term inherits common rows. Materialize it when a split must retain the old rows.
+    const needsPeer = peer || peerModel.requirements.some(row =>
+      model.teachers.some(t => t.id === row.teacherId && t.assignmentMode === 'separate'));
+    const nextPeer = needsPeer ? {...peer, model:peerModel, result:peerAssignmentsChanged ? null : peer?.result || null} : null;
+    checkResourceChanges(year, old, next, term === 1 ? [payload, nextPeer] : [nextPeer, payload]);
     const entries = [];
-    if (changed) {
+    // Common rows affect both editors, even when the other draft hasn't been materialized yet.
+    if (changed || peerAssignmentsChanged) {
       next.revision = (old.revision || 0) + 1;
       entries.push([profileKey(year), next]);
     }
     const saved = { ...payload, model: { ...model, integration: { ...model.integration, revision: next.revision } } };
     entries.push([tableKey(year, term), saved]);
+    if (nextPeer && (!peer || peerAssignmentsChanged || changed)) {
+      nextPeer.model = schoolModel(year, peerModel, peerTerm, next);
+      entries.push([tableKey(year, peerTerm), nextPeer]);
+    }
     commit(entries);
     if (model.integration) model.integration.revision = next.revision;
     return saved;
   }
   function legacyTimetable() { return get('sigan.timetable.v1'); }
+  function legacyImportIssue(year, legacy) {
+    if (!legacy?.model) return '이 브라우저에 연결할 독립 전담표가 없습니다.';
+    if (legacy.secondTerm && !legacy.secondTerm.model) return '독립 전담표의 2학기 편성 자료를 확인하세요.';
+    if (read(year)?.legacyImported) return '이전 전담표를 이미 연결한 학년도입니다.';
+    if (loadTimetable(year, 1)) return year + '학년도 1학기에 전담표가 이미 저장되어 있습니다.';
+    if (legacy.secondTerm && loadTimetable(year, 2)) return year + '학년도 2학기에 전담표가 이미 저장되어 있습니다.';
+    return '';
+  }
   function normalizedName(name) { return String(name).normalize('NFKC').replace(/\s/g, ''); }
   function className(row) {
     const name = normalizedName(row.name);
@@ -286,10 +408,10 @@
   // Preserve legacy timetable IDs, including references in rooms, rules, visits and results.
   function migration(year, profile) {
     const legacy = legacyTimetable();
-    if (!legacy?.model) throw new Error('이 브라우저에 이전 전담시간표가 없습니다.');
-    if (read(year)?.legacyImported || loadTimetable(year, 1)) throw new Error('이미 연결한 학년도입니다. 기존 편성 자료를 확인하세요.');
-    const next = copy(profile), model = copy(legacy.model);
-    const issue = allocationError(model);
+    const unavailable = legacyImportIssue(year, legacy);
+    if (unavailable) throw new Error(unavailable);
+    const next = copy(profile), model = legacy.model;
+    const issue = allocationError(model) || allocationError(legacy.secondTerm?.model);
     if (issue) throw new Error(issue);
     const oldAcademic = get(oldPlanKey(year));
     const academic = rawPlan(year);
@@ -311,6 +433,7 @@
         } else if (type === 'teachers') {
           teacherAliases.set(item.id, match.id);
           if (item.maxWeeklyHours != null) match.maxWeeklyHours = item.maxWeeklyHours;
+          if (match.assignmentMode == null && item.assignmentMode) match.assignmentMode = item.assignmentMode;
         } else if (type === 'rooms' && (item.kind != null || item.capacity != null)) {
           if (item.kind != null) match.kind = item.kind;
           if (item.capacity == null) delete match.capacity;
@@ -359,8 +482,10 @@
     plan.classPlans = classPlans;
     if (rawPlan(year)) plan.events = events;
     remapTeachers(plan, teacherAliases);
-    const payload = { ...legacy, confirmed: null };
-    commit([[profileKey(year), next], [planKey(year), storedPlan(plan)], [tableKey(year, 1), payload], [activeKey, year]]);
+    const {secondTerm, ...firstTerm} = legacy;
+    const terms = secondTerm ? [firstTerm, secondTerm] : [firstTerm];
+    commit([[profileKey(year), next], [planKey(year), storedPlan(plan)],
+      ...terms.map((snapshot, i) => [tableKey(year, i + 1), {...snapshot, confirmed:null}]), [activeKey, year]]);
     return next;
   }
   function bandKeys(year) {
@@ -430,7 +555,8 @@
     return next;
   }
   const api = { grades, yearFromLocation, selectYear, read, defaultProfile, saveProfile, readPlan, savePlan, syncModel, loadTimetable,
-    saveTimetable, legacyTimetable, migration, importLegacy, backup, validateBackup, restore };
+    saveTimetable, prepareTermAssignments, reconcileTermAssignments, usesResource, checkRoomCapacity,
+    legacyTimetable, legacyImportIssue, migration, importLegacy, backup, validateBackup, restore };
   globalThis.SchoolWorkspace = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

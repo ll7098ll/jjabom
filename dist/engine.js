@@ -112,6 +112,9 @@
       ids[key] = seen;
     }
     for (const teacher of model.teachers) {
+      if (teacher.assignmentMode != null && !['shared', 'separate'].includes(teacher.assignmentMode)) {
+        return teacher.name + ' 선생님의 담당 수업을 두 학기 공통 또는 학기별로 선택하세요.';
+      }
       if (teacher.blocked !== undefined && !validSlots(teacher.blocked)) {
         return teacher.name + ' 선생님의 수업 불가 시간을 확인해 주세요.';
       }
@@ -355,7 +358,7 @@
     const cell = week?.[day]?.[period];
     if (!cell?.subjectId) return true;
     const subject = model.subjects.find(item => item.id === req.subjectId);
-    const mappedId = subject?.academicByGrade?.[grade] ?? subject?.academicSubjectId ?? subject?.id;
+    const mappedId = subject?.academicByGrade?.[grade] ?? subject?.academicSubjectId ?? subject?.assignmentSubjectId ?? subject?.id;
     return cell.subjectId === mappedId && (!cell.teacherId || cell.teacherId === req.teacherId);
   }
 
