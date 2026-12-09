@@ -23,6 +23,7 @@
   <script defer src="school-workspace.js"></script>
   <script defer src="standalone-terms.js"></script>
   <script defer src="integrated-schedule.js"></script>
+  <script defer src="editor-guard.js"></script>
   <script defer src="settings.js"></script>
   <script defer src="visit-editor.js"></script>
   <script defer src="rotation.js"></script>
@@ -44,8 +45,8 @@
     <nav aria-label="전담시간표 메뉴">
       <div class="nav-label">전담 편성</div>
       <button class="nav-link selected" id="nav-week" aria-current="page"><i data-icon="calendar"></i>주간 시간표</button>
-      <button class="nav-link" data-settings="subjects"><i data-icon="books"></i>과목 및 시수</button>
-      <button class="nav-link" data-settings="teachers"><i data-icon="people"></i>전담 교사</button>
+      <button class="nav-link" data-settings="subjects"><i data-icon="books"></i>과목·수업 배정</button>
+      <button class="nav-link" data-settings="teachers"><i data-icon="people"></i>교사·담당 수업</button>
       <button class="nav-link" data-settings="classes"><i data-icon="school"></i>학급 관리</button>
       <button class="nav-link" data-settings="rooms"><i data-icon="room"></i>특별실 관리</button>
       <button class="nav-link" data-visit-editor><i data-icon="calendar"></i>기간 수업</button>
@@ -76,7 +77,7 @@
       </section>
       <section class="generation-flow" aria-label="전담 편성 순서">
         <div class="generation-step"><h2>배정 조건</h2>
-          <div class="step-controls"><button data-settings="teachers">교사·담당 수업</button><button data-settings="classes">학급</button><button data-settings="rooms">특별실</button><button data-settings="conditions">시간 조건 <span id="time-rule-count" hidden></span></button></div>
+          <div class="step-controls"><button data-settings="teachers">교사·담당 수업</button><button data-settings="classes">학급 관리</button><button data-settings="rooms">특별실 관리</button><button data-settings="conditions">배정 조건 <span id="time-rule-count" hidden></span></button></div>
           <div class="step-links"><button data-visit-editor>기간 수업</button><button data-rotation-editor>학급 순환 배정</button></div>
         </div>
         <div class="generation-step"><h2>편성 초안</h2><p id="draft-status" role="status"></p>

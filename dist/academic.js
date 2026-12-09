@@ -235,7 +235,9 @@
   function renderGradeWorkspace(view) {
     view.host.innerHTML='<section class="workspace-card grade-workspace"><label class="grade-picker">작업할 학년 <select id="detail-grade">'+
       option('','학년 선택',!detailGrade)+plan.grades.map(row=>option(row.grade,row.name,row.grade===detailGrade)).join('')+'</select></label>'+
-      '<details'+(detailGrade?'':' open')+'><summary>학년 공통 연간 교과 시수</summary><p class="hint">학년을 선택하면 학기별 교과 시수를 확인할 수 있습니다. 3~6학년은 학교자율시간도 추가할 수 있습니다. 전담 수업과 학급 행사를 반영한 결과는 학급별 통합 시수에서 확인하세요.</p><div class="table-scroll" id="grade-table"></div></details></section><div id="grade-detail" tabindex="-1"></div>';
+      (!detailGrade && plan.grades.some(row=>view.school.byGradeId.get(row.id).annual.unassigned) ?
+        '<aside class="unassigned-help"><strong>미배정 교시는 수업 반영이 필요합니다</strong><p>요일별 교시 수만 입력하면 교과가 정해지지 않은 칸으로 집계됩니다. 교과 목표 입력만으로는 수업이 자동 배정되지 않습니다. 학년을 선택해 상세 시수를 확인하거나 전담 수업을 배정·적용하세요.</p><a class="soft-btn" href="generator.html?year='+year+'">전담 수업 배정·적용</a></aside>' : '')+
+      '<details'+(detailGrade?'':' open')+'><summary>학년 공통 연간 교과 시수</summary><p class="hint">학년을 선택하면 학기별 교과 시수를 확인할 수 있습니다. 3~6학년은 학교자율시간도 추가할 수 있습니다. 전담 수업과 학급 행사를 반영한 결과는 학급별 통합 시수에서 확인하세요.</p><div class="table-scroll" id="grade-table" tabindex="0" role="region" aria-label="학년 공통 연간 교과 시수표"></div></details></section><div id="grade-detail" tabindex="-1"></div>';
     $('detail-grade').onchange=event=>{
       detailGrade=Number(event.target.value) || null;
       render();

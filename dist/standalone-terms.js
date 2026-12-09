@@ -3,6 +3,22 @@
   'use strict';
   const workspace = globalThis.SchoolWorkspace;
 
+  function isExample(model) {
+    const example = TimetableEngine.defaultModel();
+    if (!model.rooms) {
+      delete example.rooms;
+      for (const row of example.requirements) delete row.roomId;
+    }
+    const normalize = source => {
+      const value = structuredClone(source);
+      for (const teacher of value.teachers) if (teacher.assignmentMode === 'shared') delete teacher.assignmentMode;
+      for (const key of ['timeRules', 'visits', 'rotations']) if (!value[key]?.length) delete value[key];
+      return JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
+        ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
+    };
+    return normalize(model) === normalize(example);
+  }
+
   function firstTerm(record) {
     if (!record?.model) return null;
     const {secondTerm, ...first} = record;
@@ -75,5 +91,5 @@
     return term === 1 ? {...payload, secondTerm: nextPeer} : {...nextPeer, secondTerm: payload};
   }
 
-  globalThis.StandaloneTerms = {load, update};
+  globalThis.StandaloneTerms = {load, update, isExample};
 })();

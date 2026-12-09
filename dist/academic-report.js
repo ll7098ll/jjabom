@@ -343,7 +343,9 @@
       .sort((a,b) => a.start.localeCompare(b.start));
     const adjustmentRows = adjustments.map(e => [e.title, e.start, e.end || e.start, eventMode(e,ctx.cls.grade)]);
     const shortfall = ctx.summary.annual.unassigned;
-    const pending = shortfall ? '<p class="note-line">미배정 ' + shortfall + '교시가 있어 편성 시수와 목표 차이가 달라질 수 있습니다.</p>' : '';
+    const pending = shortfall ? '<aside class="unassigned-help"><strong>미배정 ' + shortfall + '교시 · 수업 반영이 필요합니다</strong>' +
+      '<p>요일별 교시 수만 입력한 칸은 미배정으로 집계됩니다. 교과 목표를 입력해도 수업이 자동 배정되지는 않습니다. 전담 수업을 배정·적용하거나 학사일정에서 교과를 반영한 수업을 등록하세요.</p>' +
+      '<div class="button-row"><a class="soft-btn" href="generator.html?year='+ctx.year+'">전담 수업 배정·적용</a><a class="soft-btn" href="#calendar">학사일정에 수업 등록</a></div></aside>' : '';
     const review = main.rows.some(row => row.includes('목표 확인')) ?
       '<p class="error">현재 연간 목표보다 큰 1학기 목표가 있습니다. 학기 목표를 확인하세요.</p>' : '';
     let term = ctx.reportTerm || 0;

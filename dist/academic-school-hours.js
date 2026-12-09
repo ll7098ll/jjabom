@@ -70,7 +70,7 @@
       <div class="gh-mode" role="group" aria-label="입력 범위"><button type="button" data-mode="base">학년도 기본</button><button type="button" data-mode="week">특정 주 변경</button></div>
       <label class="gh-picker" hidden><span>적용 주</span><select name="week"></select></label>
       <p class="hint gh-intro"></p><div class="table-scroll"><table class="gh-table"><thead></thead><tbody></tbody></table></div>
-      <div class="gh-tools"><p class="hint">빈칸은 기존 편성을 따릅니다. 0교시인 수업일도 수업일수 1일로 계산합니다.</p><button type="button" class="outline-btn" data-reset></button></div>
+      <div class="gh-tools"><p class="hint">주간 기본 합계는 휴업·행사 반영 전의 월~금 교시 합입니다. 실제 운영 시수는 아래 미리보기에서 확인하세요. 빈칸은 기존 편성을 따릅니다. 0교시인 수업일도 수업일수 1일로 계산합니다.</p><button type="button" class="outline-btn" data-reset></button></div>
       <section class="gh-preview"><h3>운영 시수 미리보기</h3><p class="hint gh-period"></p><div class="gh-impact" aria-live="polite"></div></section>
       <p class="error gh-error" role="alert"></p><div class="button-row"><button type="button" class="outline-btn" data-hwpx>한글 파일 받기</button><button type="button" class="outline-btn" data-cancel>취소</button><button type="submit" class="primary-btn">변경사항 저장</button></div>
     </form>`);
@@ -111,7 +111,7 @@
         : '학년마다 월~금을 한 번에 채우고, 교시 수가 다른 요일만 수정할 수 있습니다.';
       find('[data-reset]').textContent = week ? '이 주 변경 해제' : '학년도 기본값 초기화';
       find('thead').innerHTML = '<tr><th scope="col">학년</th><th scope="col" class="gh-fill">월~금 일괄</th>' + days.map((d,i) =>
-        `<th scope="col">${d}${week ? `<small>${dateAt(week,i).slice(5).replace('-','/')}</small>` : ''}</th>`).join('') + '<th scope="col">편성 합계</th></tr>';
+        `<th scope="col">${d}${week ? `<small>${dateAt(week,i).slice(5).replace('-','/')}</small>` : ''}</th>`).join('') + '<th scope="col">주간 기본 합계<small>휴업 반영 전</small><small>차시</small></th></tr>';
       find('tbody').innerHTML = grades.map(g => {
         const gradePlan = gradePlans.get(g);
         const fields = days.map((name,i) => {

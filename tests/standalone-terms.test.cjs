@@ -8,6 +8,28 @@ const {load, update} = StandaloneTerms;
 const rows = (model, teacherId) => model.requirements.filter(row => row.teacherId === teacherId);
 const snapshot = model => ({model, result: TimetableEngine.generate(model)});
 
+test('example status survives opening and saving the second term but clears after a real edit', () => {
+  const original = snapshot(TimetableEngine.defaultModel());
+  const second = load(original, 2).model;
+  assert.equal(StandaloneTerms.isExample(second), true);
+  const record = update(original, 2, snapshot(second), second);
+  assert.equal(StandaloneTerms.isExample(load(record, 1).model), true);
+  assert.equal(StandaloneTerms.isExample(load(record, 2).model), true);
+  const changed = structuredClone(second);
+  changed.requirements[0].hours = 1;
+  assert.equal(StandaloneTerms.isExample(changed), false);
+  changed.requirements[0].hours = second.requirements[0].hours;
+  changed.teachers[0].assignmentMode = 'separate';
+  assert.equal(StandaloneTerms.isExample(changed), false);
+});
+
+test('older sample models without room assignments retain their example status', () => {
+  const model = TimetableEngine.defaultModel();
+  delete model.rooms;
+  for (const row of model.requirements) delete row.roomId;
+  assert.equal(StandaloneTerms.isExample(model), true);
+});
+
 test('a standalone teacher can split an existing timetable, teach only in fall, then share the fall assignments', () => {
   const original = snapshot(TimetableEngine.defaultModel());
   const before = load(original, 1).model;

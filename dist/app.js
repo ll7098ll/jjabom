@@ -510,7 +510,7 @@
     if (conflict.visits) buttons.push('<button class="empty-action" data-visit-editor>기간 수업 수정</button>');
     if (conflict.saved && !conflict.visits && !conflict.roomId) buttons.push('<button class="empty-action" data-regenerate>주간 시간표 다시 생성</button>');
     if (!buttons.length) buttons.push('<button class="empty-action" data-settings="teachers">담당 수업 수정</button>');
-    buttons.push(`<button class="empty-action" data-settings="conditions"${conflict.ruleId ? ' data-focus-id="'+escape(conflict.ruleId)+'"' : ''}>시간 조건 수정</button>`);
+    buttons.push(`<button class="empty-action" data-settings="conditions"${conflict.ruleId ? ' data-focus-id="'+escape(conflict.ruleId)+'"' : ''}>배정 조건 수정</button>`);
     const slots = conflict.availableSlots;
     if (Array.isArray(slots)) restrictions.push('배정 가능한 교시 · ' + (slotSummary(slots) || '없음'));
     return `<div class="empty-state conflict-state"><strong>배정 조건을 확인하세요</strong><p>${escape(result.message)}</p>${restrictions.length ? '<details><summary>교시별 조건 확인</summary><ul>'+restrictions.map(line => '<li>'+escape(line)+'</li>').join('')+'</ul></details>' : ''}<div class="conflict-actions">${buttons.join('')}</div></div>`;
@@ -575,15 +575,7 @@
   }
 
   function render() {
-    const example = engine.defaultModel();
-    // Earlier example timetables have no special rooms and still support starting from scratch.
-    if (!model.rooms) {
-      delete example.rooms;
-      for (const req of example.requirements) delete req.roomId;
-    }
-    const exampleTeachers = model.teachers.map(({assignmentMode, ...teacher}) => teacher);
-    $('example-footer').hidden = !!profile || term !== 1 || !!standaloneRecord?.secondTerm ||
-      JSON.stringify({...model, teachers:exampleTeachers}) !== JSON.stringify(example);
+    $('example-footer').hidden = !!profile || !StandaloneTerms.isExample(model);
     const actualLessons = Boolean(model.requirements.length || model.visits?.length || model.rooms?.some(room => room.bookings?.length || room.allocations?.length));
     $('draft-status').textContent = !actualLessons ? '담당 수업을 등록하세요.' : result.ok ? '초안 생성됨 · 주간표에서 검토하세요.' : '초안 미완성 · 배정 조건을 확인하세요.';
     $('standalone-label').hidden = !!profile;

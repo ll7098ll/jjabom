@@ -10,7 +10,11 @@
     const grades=[...new Set(model.classes.map(c=>globalThis.TimetableEngine.gradeOf(c)))].filter(Boolean).sort((a,b)=>a-b);
     const baseDate=date || dates.today();
     const makeBlank=()=>({id:uid(),title:'',teacherId:'',role:'예술강사',roomId:'',start:baseDate,end:dates.shiftDate(baseDate,27)||baseDate,targets:[],slots:[],extraSlots:[],excludedDates:[]});
-    let config, previous, newTeacher, preview, pending=false;
+    let config, previous, newTeacher, preview, initialValues;
+    const values = () => JSON.stringify({fields:[...dialog.querySelectorAll('input,select:not(#rot-group)')]
+      .map(input => [input.id, input.value, input.checked]), extras:config?.extraSlots, omissions:config?.excludedDates});
+    const hasChanges = () => values() !== initialValues;
+    const requestClose = EditorGuard.attach(dialog, hasChanges);
     const el=id=>dialog.querySelector('#rot-'+id);
     const selected=kind=>[...dialog.querySelectorAll('[data-'+kind+']:checked')];
     dialog.className='visit-dialog rotation-dialog';
@@ -24,7 +28,7 @@
     function load(id) {
       previous=groups.find(g=>g.id===id);
       config=previous?structuredClone(previous):makeBlank();
-      newTeacher=uid(); preview=null; pending=false;
+      newTeacher=uid(); preview=null;
       const hours=new Map(config.targets.map(t=>[t.classId,t.hours]));
       const lessonCount=(model.visits||[]).filter(v=>v.rotationId===id).length;
       dialog.querySelector('.rot-body').innerHTML=`
@@ -48,8 +52,9 @@
       el('group').value=previous?.id||''; el('role').value=config.role; el('room').value=config.roomId||''; el('teacher').value=config.teacherId; el('name-wrap').hidden=!!config.teacherId;
       if (schoolPlan) el('subject').value = config.academicSubjectId || '';
       listDates(); el('feedback').textContent=''; el('save').disabled=true;
+      initialValues=values();
     }
-    function invalidate() { pending=true; preview=null; el('save').disabled=true; el('result').replaceChildren(); el('feedback').textContent=''; }
+    function invalidate() { preview=null; el('save').disabled=true; el('result').replaceChildren(); el('feedback').textContent=''; }
     function calculate() {
       invalidate();
       const name=el('name').value.trim(), title=el('title').value.trim(), teacherId=el('teacher').value || newTeacher;
@@ -89,13 +94,13 @@
     });
     dialog.addEventListener('change',e=>{
       if(e.target===el('group')) {
-        if(!pending || confirm('작성 중인 변경을 닫고 다른 계획을 열까요?')) load(e.target.value);
+        if(!hasChanges() || confirm('작성 중인 변경을 닫고 다른 계획을 열까요?')) load(e.target.value);
         else e.target.value=previous?.id||'';
       }
     });
     dialog.addEventListener('click',e=>{
       const b=e.target.closest('button'); if(!b)return;
-      if(b.hasAttribute('data-close')) {dialog.close();return;}
+      if(b.hasAttribute('data-close')) {requestClose();return;}
       if(b.id==='rot-preview') {calculate();return;}
       if(b.id==='rot-save' && preview) {
         const visits=preview.sessions.map(s=>({id:uid(),rotationId:config.id,title:config.title,role:config.role,teacherId:config.teacherId,classId:s.classId,...(config.roomId?{roomId:config.roomId}:{}),...(config.academicSubjectId?{academicSubjectId:config.academicSubjectId}:{}),start:s.date,end:s.date,slot:s.slot}));

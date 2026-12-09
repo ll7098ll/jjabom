@@ -11,6 +11,7 @@
   let profile = saved || W.defaultProfile(year);
   let revision = saved?.revision || 0;
   let dirty = false;
+  let leaving = false;
   let pending = null;
   let nextFieldId = 0;
   const unique = prefix => prefix + '-' + (globalThis.crypto?.randomUUID?.() || Date.now().toString(36) + Math.random().toString(36).slice(2));
@@ -198,12 +199,13 @@
     if ((dirty || !revision) && !save()) return;
     location.href = page + '.html?year=' + year + (tab ? '#' + tab : '');
   }
-  function review(title, body, action, label, opener) {
+  function review(title, body, action, label, opener, discard) {
     $('review-title').textContent = title;
     $('review-body').replaceChildren(body);
     $('review-body').scrollTop = 0;
     $('review-apply').textContent = label;
-    pending = { action, opener: opener || document.activeElement };
+    $('review-discard').hidden = !discard;
+    pending = { action, discard, opener: opener || document.activeElement };
     $('review').returnValue = '';
     $('review').showModal();
   }
@@ -215,6 +217,7 @@
     if ($('review').returnValue === 'apply') {
       try { reviewAction.action(); } catch (e) { error(e.message, reviewAction.opener.closest('.tools') ? 'tools-error' : 'error'); }
     }
+    if ($('review').returnValue === 'discard') reviewAction.discard?.();
   };
   form.oninput = event => {
     const input = event.target;
@@ -230,7 +233,7 @@
   $('year').onchange = () => {
     const target = Number($('year').value);
     $('year').value = String(year);
-    const openYear = () => { location.href = 'school.html?year=' + target; };
+    const openYear = () => { leaving = true; location.href = 'school.html?year=' + target; };
     if (dirty) review('학년도를 바꿀까요?', '저장하지 않은 입력을 닫고 ' + target + '학년도를 엽니다.', openYear, '학년도 변경', $('year'));
     else openYear();
   };
@@ -335,7 +338,7 @@
       after.textContent = (dirty ? '저장하지 않은 현재 입력을 닫고 ' : '복원 후 ') + target + '학년도를 엽니다.';
       scope.append(identity, coverage, terms, after);
       review('학년도 백업 복원', scope,
-        () => { W.restore(backup); location.href = 'school.html?year=' + target; }, target + '학년도 복원', $('restore'));
+        () => { W.restore(backup); leaving = true; location.href = 'school.html?year=' + target; }, target + '학년도 복원', $('restore'));
     } catch (e) {
       error(e instanceof SyntaxError ? 'JSON 형식을 읽을 수 없습니다. 학년도 백업 파일을 다시 선택하세요.' : e.message, 'tools-error');
     }
@@ -347,6 +350,23 @@
     profile = W.read(year) || W.defaultProfile(year); revision = profile.revision || 0; render();
   });
   render();
+  document.addEventListener('click', event => {
+    const link = event.target.closest('a[href]');
+    if (!dirty || !link || link.hasAttribute('data-go') || link.target === '_blank' ||
+        event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    const destination = new URL(link.href, location.href);
+    if (!['http:', 'https:'].includes(destination.protocol) ||
+        (destination.pathname === location.pathname && destination.search === location.search)) return;
+    event.preventDefault();
+    const navigate = () => { leaving = true; location.href = destination.href; };
+    review('저장하고 이동할까요?',
+      '학교 기본정보에 저장하지 않은 변경 사항이 있습니다.', () => { if (save()) navigate(); },
+      '저장하고 이동', link, navigate);
+  });
+  window.addEventListener('beforeunload', event => {
+    if (!dirty || leaving) return;
+    event.preventDefault(); event.returnValue = '';
+  });
   openRestoreFromHome();
   window.addEventListener('hashchange', openRestoreFromHome);
 })();

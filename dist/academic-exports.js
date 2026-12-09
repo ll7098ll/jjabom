@@ -9,6 +9,17 @@
 
   const cleanName=name=>name.replace(/[<>:"/\\|?*\u0000-\u001F]/g,'_').trim().slice(0,140);
 
+  function statusNote(plan) {
+    const flow = AcademicPeriods.flow(plan);
+    const missing = [['여름방학', flow.summerBreak], ['겨울방학', flow.winterBreak]]
+      .filter(([, range]) => !range.start || !range.end).map(([name]) => name);
+    return missing.length ? '잠정 자료 · '+missing.join('·')+' 기간 미입력: 수업일수와 운영 시수는 확정 전입니다.' : '';
+  }
+  function withPlanStatus(tables, plan) {
+    const note = statusNote(plan);
+    return note ? tables.map(table => ({...table, subtitle:[table.subtitle, note].filter(Boolean).join(' · ')})) : tables;
+  }
+
   function catalog(view,gradeContext,bandStates) {
     const T=AcademicExportTables, R=AcademicReport;
     const grades=view.plan.grades;
@@ -126,7 +137,8 @@
       build:term=>gradeTargets.flatMap(target=>target.build(term)),inBundle:false});
     const combined = {id:'combined',label:'전교 통합본',targets:[{value:'school',label:'전교',title:view.year+'학년도 전교 통합본',
       build:()=>schoolReport().tables,inBundle:false}]};
-    return [...items,combined];
+    return [...items,combined].map(doc => ({...doc, targets:doc.targets.map(target => ({...target,
+      build:term => withPlanStatus(target.build(term), view.plan)}))}));
   }
 
   function defaultTarget(doc, {grade,classId}) {
@@ -150,6 +162,7 @@
   function open(view, options) {
     const documents = listDocuments(view,options);
     const body = view.modal('출력·내보내기',`<form class="ae-export-form">
+      <p class="note-line" data-plan-status${statusNote(view.plan) ? '' : ' hidden'}>${view.escape(statusNote(view.plan))}</p>
       <div class="ae-filters"><label>자료<select name="document">${documents.map(item=>view.option(item.id,item.label,item.id===options.type)).join('')}</select></label>
       <label>대상<select name="target"></select></label><label data-period hidden>기간<select name="period">
       <option value="all">연간·두 학기 전체</option><option value="0">연간 합계</option><option value="1">1학기</option><option value="2">2학기</option></select></label></div>
@@ -229,5 +242,5 @@
     },{once:true});
     changeDocument();
   }
-  globalThis.AcademicExports={open,downloadTables,printReport};
+  globalThis.AcademicExports={open,downloadTables,printReport,statusNote,withPlanStatus};
 })();

@@ -45,6 +45,7 @@
     const list = dialog.querySelector('.ve-list');
     const editor = dialog.querySelector('.ve-editor');
     const feedback = dialog.querySelector('.ve-feedback');
+    const requestClose = EditorGuard.attach(dialog, () => JSON.stringify(forms) !== initialState);
     const field = key => editor.querySelector('[data-visit-field="' + key + '"]');
     const saveButton = dialog.querySelector('[data-visit-action="save"]');
     const classNames = new Map(draft.classes.map(cls => [cls.id, cls.name]));
@@ -208,7 +209,7 @@
       const button = event.target.closest('[data-visit-action]');
       if (!button) return;
       switch (button.dataset.visitAction) {
-        case 'cancel': dialog.close(); break;
+        case 'cancel': requestClose(); break;
         case 'rotate':
           if (JSON.stringify(forms) === initialState || confirm('작성 중인 내용을 닫고 학급 순환 배정을 열까요?')) {
             dialog.close();

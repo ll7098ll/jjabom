@@ -42,6 +42,10 @@ main input::placeholder { color: var(--jb-muted); }
 .table-title { justify-content: space-between; }
 #class-total { font-size: .87rem; font-weight: 700; color: var(--brand-ink); white-space: nowrap; }
 .table-scroll { margin-top: 12px; overflow-x: auto; }
+.scroll-hint { display: none; }
+@media screen and (max-width: 700px) {
+  main .scroll-hint { display: block; margin-top: 8px; font-size: .8rem; color: var(--brand-ink); }
+}
 table { border-collapse: separate; border-spacing: 0; width: 100%; min-width: 580px; font-size: .91rem; text-align: center; font-variant-numeric: tabular-nums; }
 th, td { border-bottom: 1px solid var(--jb-line); padding: 7px 4px; }
 thead th { font-size: .82rem; background: var(--jb-subtle); border-top: 1px solid var(--jb-line); }

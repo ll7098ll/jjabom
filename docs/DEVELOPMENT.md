@@ -37,11 +37,14 @@ Python 명령이 `python3`인 환경에서는 위의 `python`을 바꾼다. 브�
 | 학사일정과 일별 계산 | [academic.js](../dist/academic.js), [academic-calendar.js](../dist/academic-calendar.js) | 학기·방학 경계는 [academic-year-ranges.js](../dist/academic-year-ranges.js), 교시 조정은 [academic-school-hours.js](../dist/academic-school-hours.js), 최종 일과는 [academic-engine.js](../dist/academic-engine.js)에서 찾는다. |
 | 교육과정 목표·학교자율시간 | [curriculum.js](../dist/curriculum.js), [academic-band-allocation.js](../dist/academic-band-allocation.js) | [교과별 시수표](../dist/academic-report.js)의 추가 버튼과 교육과정 시간 배당이 [같은 편집 양식](../dist/academic-autonomy-editor.js), [자율시간 집계](../dist/academic-autonomy.js)를 사용한다. |
 | 정규 전담·기간·순환 수업 | [generator.html](../dist/generator.html), [app.js](../dist/app.js) | [조건 편집](../dist/settings.js), [주간 배정](../dist/engine.js), [기간 수업](../dist/visits.js), [순환 배정](../dist/rotation.js) |
+| 전담 편집창의 미저장 변경 보호 | [editor-guard.js](../dist/editor-guard.js) | `attach(dialog, hasChanges)`가 닫기·Esc와 새로고침·탭 닫기를 보호한다. 설정·기간·순환 편집기는 변경 여부를 제공하고 닫기 버튼에서 반환된 함수를 호출한다. 저장 성공은 직접 `dialog.close()`로 닫는다. |
 | 학급별·교사별·특별실별 예정 시수 | [integrated-schedule.js](../dist/integrated-schedule.js) | [학급별 보고서](../dist/academic-class-report.js)에서 반·날짜별 결과와 변경 내역을 표시하고 [학기별 학급 교시 교환](../dist/academic-class-exchange.js)을 연다. |
 
 ## 3. 저장된 자료와 이전 버전 읽기
 
 저장은 같은 출처의 `localStorage`를 사용한다. 표시 이름을 바꿔도 연결이 이어지도록 학급·교사·특별실을 ID로 참조한다. `SchoolWorkspace.readPlan(year)`으로 학사 자료를 읽고, `syncModel(year, model, term)`으로 학교의 공통 목록과 학기 시작 시점의 교시·기본시간표를 전담 모델에 연결한다. 학년별로 반을 추가할 때 `classesToAdd`는 지정한 총 학급 수에서 부족한 반만 반환한다.
+
+학급 관리 UI는 현재 반 수보다 작은 입력의 저장을 중단하고 개별 삭제 경로를 안내한다. `classesToAdd`의 추가 전용 동작은 유지한다. 학교 기본정보의 로고·사용법 이동은 저장·폐기·취소를 거치며, 명시적으로 폐기를 선택한 이동은 추가 브라우저 확인 없이 진행한다. 저장소 형식과 백업 형식은 바꾸지 않는다.
 
 | 키 | 저장 범위 |
 | --- | --- |
@@ -55,6 +58,8 @@ Python 명령이 `python3`인 환경에서는 위의 `python`을 바꾼다. 브�
 **이전 학사 화면과 자료.** 학년별 기본시간표 편집 메뉴는 제거되었다. 예전 즐겨찾기 `#week`와 홈의 최근 업무 값 `week`는 교과별 시수표 `#report`로 연결한다. 학년·학급의 `versions[].week`에는 적용일별 수업 칸이 남아 있다. 기존 교과·교사 배정은 날짜별 시수, 전담 배정 가능 교시, 학급 교시 교환, 백업 복원에서 계속 읽는다. 새 학교에서는 요일별 운영 교시를 입력하고 교과가 비어 있는 칸은 미배정으로 집계한다. [학년 자료 읽기](../dist/academic-grades.js) · [학교·전담 연동](../dist/school-workspace.js)
 
 **교사별 담당 수업.** 교사의 `assignmentMode`가 `shared`이면 공통 배정을 수정할 때 두 학기 초안에 반영한다. `separate`이면 현재 학기의 `requirements`만 수정한다. 시간표 생성기는 선택한 학기의 배정만 읽는다. 모드가 없는 이전 자료는 두 학기에 저장된 배정을 비교해 교사별 차이를 보존한다. 독립 생성기도 같은 배정 함수를 사용한다. [학교 저장소](../dist/school-workspace.js) · [독립 생성기 저장 형식](../dist/standalone-terms.js) · [학기 전환 테스트](../tests/standalone-terms.test.cjs)
+
+독립 생성기의 `StandaloneTerms.isExample(model)`은 객체 키 순서와 기본 공통 학기 표시를 정규화해 예시 내용과 비교한다. 2학기를 새로 열 때 생긴 객체 순서 차이로 예시 표시가 사라지지 않아야 한다. 실제 담당 시수나 개별 학기 모드를 바꾸면 예시 상태를 해제한다.
 
 **독립 생성기 자료 이전.** `importLegacy`는 독립 생성기에 저장된 각 학기의 편성안을 해당 학기의 학교 초안으로 가져온다. 학기 구분이 없던 자료는 1학기로 가져온다. 학급과 교사의 연결을 맞추고 `confirmed`는 비워 둔다. 이전 전담 모델을 읽을 때는 선택 목록인 `rooms`, `visits`가 없는 경우와 학급의 명시적 `grade`가 없는 경우도 처리한다. `gradeOf`는 예전 학급 이름인 `3학년 1반`, `3-1`에서 학년을 복원한다.
 
@@ -115,6 +120,8 @@ console.log(result.ok ? result.lessons : result.message);
 
 학사 출력 목록에서는 **학년별 주간 시수**로 한 주의 학년별 운영 차시를, **학교자율시간 편성표**로 3~6학년의 활동과 목표 시수를 확인한다. 삭제된 **학년별 기본시간표**는 개별 출력 대상에서도 제외되었다. 전담 생성기의 **기본 주간표**는 학기별 전담 수업 배치를 출력한다.
 
+`AcademicExports.statusNote(plan)`은 여름·겨울방학의 시작·종료일 미입력을 확인한다. `withPlanStatus(tables, plan)`은 원본 표와 수치·병합 정보를 바꾸지 않고 부제에 잠정 안내를 붙인다. 출력 목록의 모든 대상, 전교 통합본과 ZIP 묶음이 이 경로를 통과하므로 미리보기·인쇄·HWPX·XLSX가 같은 상태를 표시한다. [잠정 자료 회귀 테스트](../tests/academic-export-status.test.cjs)
+
 교육청 서식은 `academic-exports.js`의 `office7`, `office8`, `office9`에서 자료·대상별 표 배열을 만든다. 자료 7은 선택 학년도의 세 학년군 기준표와 선택한 학년군의 두 학년별 배당표를 담는다. 본교 시수 합계와 기준 대비 증감은 교과군 단위로 계산하며, 이전 자료에 교과군 합계만 있으면 그 값을 보존한다. [자료 7 표 생성](../dist/academic-office-allocation.js) · [미입력·0차시·이전 합계 검증](../tests/academic-office-allocation.test.cjs)
 
 자료 8은 전교 행사, 학기·월별 수업 일수, 학년별 요일 시수의 세 표다. 자료 9는 여기에 학기별 주간표 두 개와 연간 합계표를 추가한다. 학기 경계에 걸친 달은 날짜의 소속 학기에 따라 나눈다. 월 경계에 걸친 한 주는 주중 날짜가 많은 달에 한 번만 싣고, 주말 수업이 있는 학기는 해당 요일의 날짜와 시수도 집계한다. 주간표를 수정하면 학년별 주당 시수의 합을 같은 학기의 총 운영 시수와 대조한다. [자료 8·9 표 생성](../dist/academic-office-calendar.js) · [학기·월 경계와 주말 수업 검증](../tests/academic-office-calendar.test.cjs)
@@ -135,8 +142,11 @@ python -B -m unittest discover -s tests -p "test_*.py" -v
 - 저장·복원 변경은 이전 모델, 두 학기 적용본, 저장 용량 오류 시 복구를 검사한다. [학교 저장소 테스트](../tests/school-workspace.test.cjs)
 - 달력·시수 변경은 휴업·등교와 단축 교시, 학년군 배당, 학급 교환과 2학기 경계에서 같은 날짜를 대조한다. [학사 엔진](../tests/academic-engine.test.cjs) · [학교 교시](../tests/academic-school-hours.test.cjs) · [학년군 배당](../tests/academic-band-allocation.test.cjs) · [통합 결과](../tests/integrated-schedule.test.cjs)
 - 전담 변경은 정규·기간·순환이 같은 반·교사·실을 요구하는 경우를 검사한다. 출력 변경은 동시 수업, 한글 파일명, 빈 표와 마지막 시트까지 확인한다. [시간 조건](../tests/time-rules.test.cjs) · [기간](../tests/visits.test.cjs) · [순환](../tests/rotation.test.cjs) · [HWPX](../tests/test_hwpx.py) · [XLSX](../tests/test_xlsx.py) · [학사 출력](../tests/test_academic_export.py)
+- 예시 표시 변경은 2학기 열기·저장과 실제 수업 수정, 특별실이 없던 이전 예시를 검사한다. 잠정 출력은 두 방학 미입력·한 방학 미입력·두 방학 입력 상태와 원본 표 불변성을 검사한다. [학기·예시 테스트](../tests/standalone-terms.test.cjs) · [출력 상태 테스트](../tests/academic-export-status.test.cjs)
 
 화면이나 CSS를 바꿨으면 1절의 흐름을 브라우저에서도 재현한다. 특히 초안을 적용한 뒤 같은 학기의 조건을 다시 바꿔 학급 집계가 마지막 적용본을 읽는지 확인한다. 출력 레이아웃을 바꿨으면 실제 한글·Excel이나 인쇄 미리보기에서 긴 이름, 페이지 경계와 열 너비를 확인한다.
+
+저장 보호·화면 크기별 배치는 [화면 가이드의 배포 전 확인 장면](UI_UX_PLAN.md#배포-전에-확인할-장면)에 따라 브라우저에서 확인한다. 편집창을 열기만 하거나 입력을 원래 값으로 되돌렸을 때는 불필요한 폐기 확인이 생기지 않아야 한다. 변경 폐기 후 저장한 원본과 키보드 초점이 유지되는지도 확인한다.
 
 `main` 푸시 또는 **Actions → Verify and deploy Pages → Run workflow**가 배포를 시작한다. `verify` 작업은 Node 24로 `tests/*.test.cjs`, Python으로 `test_*.py`를 실행한다. 두 단계가 성공하면 `dist/`를 Pages 아티팩트로 올리고, `deploy`가 `github-pages` 환경에 게시한다. 저장소의 **Settings → Pages → Build and deployment → Source**는 **GitHub Actions**를 사용한다. [워크플로 정의](../.github/workflows/pages.yml)
 

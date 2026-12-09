@@ -106,6 +106,15 @@
 .academic .grades-matrix th:not(:first-child){width:12%}
 .academic .grade-tab{padding:5px 10px;color:var(--accent);background:white;border:1px solid var(--jb-line);border-radius:6px;white-space:nowrap;font-weight:700}
 .academic .grade-tab[aria-pressed=true]{background:var(--accent);color:white;border-color:var(--accent)}
+.academic .context-fields { flex-shrink: 0; }
+.academic .context-fields label { white-space: nowrap; }
+.academic .context-actions { min-width: 0; }
+.academic .unassigned-help { margin: 14px 0; padding: 14px; border: 1px solid var(--brand-line); border-radius: 8px; background: var(--brand-wash); }
+.academic .unassigned-help strong { color: var(--brand-ink); font-size: .9rem; }
+.academic .unassigned-help p { margin: 7px 0 12px; color: var(--jb-muted); font-size: .85rem; line-height: 1.6; }
+@media (min-width: 571px) and (max-width: 1000px) {
+  .academic .context-strip { align-items: flex-start; flex-wrap: wrap; gap: 10px; }
+}
 .academic #grade-detail{scroll-margin-top:14px}
 @media (min-width:721px){.academic #calendar-totals>div{padding:0 clamp(8px,1.1vw,19px)}}
 @media (max-width:720px){.academic.school-calendar-workspace .academic-hero{align-items:start;flex-direction:column;gap:8px}

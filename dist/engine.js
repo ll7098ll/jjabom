@@ -459,16 +459,16 @@
           if (hasVisit) factors.push('기간 수업');
           if (pair.only.length) factors.push('학년·과목별 지정 시간');
           if (model.spreadDays) factors.push('요일 분산');
-          return { conflict, message: label + ' 수업은 주 ' + req.hours + '시간이 필요합니다. 적용 조건(' + factors.join(', ') +
-            ')에 따라 최대 ' + capacity + '시간까지 배정할 수 있습니다.' };
+          return { conflict, message: label + ' 수업은 주 ' + req.hours + '차시가 필요합니다. 적용 조건(' + factors.join(', ') +
+            ')에 따라 최대 ' + capacity + '차시까지 배정할 수 있습니다.' };
         }
         if (pair.only.length) {
-          return { conflict, message: label + ' 수업은 주 ' + req.hours + '시간이 필요합니다. 학년·과목별 지정 시간과 ' +
+          return { conflict, message: label + ' 수업은 주 ' + req.hours + '차시가 필요합니다. 학년·과목별 지정 시간과 ' +
             teacher.name + ' 선생님·학급의 가능 시간' + (model.spreadDays ? ', 요일 분산 조건' : '') +
-            '을 함께 적용하면 최대 ' + capacity + '시간까지 배정할 수 있습니다.' };
+            '을 함께 적용하면 최대 ' + capacity + '차시까지 배정할 수 있습니다.' };
         }
-        return { conflict, message: label + ' 수업은 주 ' + req.hours + '시간이 필요하지만 ' +
-          teacher.name + ' 선생님과 함께 배정할 수 있는 시간은 최대 ' + capacity + '시간입니다.' };
+        return { conflict, message: label + ' 수업은 주 ' + req.hours + '차시가 필요하지만 ' +
+          teacher.name + ' 선생님과 함께 배정할 수 있는 시간은 최대 ' + capacity + '차시입니다.' };
       }
       for (const item of participants) {
         item.hours += req.hours;

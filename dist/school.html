@@ -25,7 +25,8 @@
       <section class="panel" aria-labelledby="grades-title">
         <div class="table-title"><h2 id="grades-title">학년별 학급과 수업 시수</h2><span id="class-total"></span></div>
         <p id="hours-hint">요일별 마지막 교시를 입력하세요. 수업이 없는 요일은 0으로 입력합니다.</p>
-        <div class="table-scroll" tabindex="0" role="region" aria-labelledby="grades-title" aria-describedby="hours-hint"><table>
+        <p id="hours-scroll-hint" class="scroll-hint">↔ 표를 좌우로 밀면 목·금요일과 주당 시수를 확인할 수 있습니다. 키보드는 표에 초점을 두고 좌우 화살표를 누르세요.</p>
+        <div class="table-scroll" tabindex="0" role="region" aria-labelledby="grades-title" aria-describedby="hours-hint hours-scroll-hint"><table>
           <thead><tr><th scope="col">학년</th><th scope="col">학급 수</th><th scope="col">월</th><th scope="col">화</th><th scope="col">수</th><th scope="col">목</th><th scope="col">금</th><th scope="col">주당 시수</th></tr></thead><tbody id="rows"></tbody>
         </table></div>
       </section>
@@ -47,7 +48,7 @@
       <p class="error" id="tools-error" role="alert" tabindex="-1"></p><p id="tools-state" role="status"></p>
     </details>
     <dialog id="review" aria-labelledby="review-title" aria-describedby="review-body"><form method="dialog"><h2 id="review-title"></h2><div id="review-body"></div>
-      <div class="dialog-actions"><button value="cancel" autofocus>취소</button><button id="review-apply" class="primary" value="apply">적용</button></div></form></dialog>
+      <div class="dialog-actions"><button value="cancel" autofocus>취소</button><button id="review-discard" value="discard" hidden>저장하지 않고 이동</button><button id="review-apply" class="primary" value="apply">적용</button></div></form></dialog>
   </main>
   <footer class="jb-footer">
     <div class="jb-footer-info">

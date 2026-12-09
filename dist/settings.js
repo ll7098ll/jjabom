@@ -2,8 +2,8 @@
   'use strict';
 
   const sections = {
-    subjects: { title: '과목 및 수업 배정', singular: '과목', description: '과목마다 수업을 맡을 교사와 학급별 주당 시수를 정하세요.' },
-    teachers: { title: '교사 관리', singular: '교사', description: '교사별 담당 학급과 과목, 주당 시수, 수업 불가 시간을 관리하세요.' },
+    subjects: { title: '과목·수업 배정', singular: '과목', description: '과목마다 수업을 맡을 교사와 학급별 주당 시수를 정하세요.' },
+    teachers: { title: '교사·담당 수업', singular: '교사', description: '교사별 담당 학급과 과목, 주당 시수, 수업 불가 시간을 관리하세요.' },
     classes: { title: '학급 관리', singular: '학급', description: '학년별로 학급을 등록하고, 개별 학급의 이름과 수업 불가 시간을 정하세요.' },
     rooms: { title: '특별실 관리', singular: '특별실', description: '특별실별 수업 장소, 매주 고정 사용 일정과 사용 불가 시간을 정하세요.' },
     conditions: { title: '배정 조건', description: '하루 교시 수와 수업 분산, 학년·과목별 배정 시간을 정하세요.' }
@@ -44,6 +44,7 @@
     const draft = JSON.parse(JSON.stringify(model));
     draft.timeRules ??= [];
     draft.rooms ??= [];
+    const initialDraft = JSON.stringify(draft);
     const meta = sections[section];
     const term = context.term ?? draft.integration?.term;
     const items = draft[section] ?? [];
@@ -70,6 +71,9 @@
       </footer>`;
     const body = dialog.querySelector('.tts-body');
     const feedback = dialog.querySelector('.tts-feedback');
+    const requestClose = EditorGuard.attach(dialog, () => JSON.stringify(draft) !== initialDraft ||
+      [...body.querySelectorAll('[data-grade-count]')].some(input => input.hasAttribute('data-edited')) ||
+      allocationSlot !== '');
     const selected = () => items.find(item => item.id === selectedId);
     const related = item => {
       const field = { subjects: 'subjectId', classes: 'classId', teachers: 'teacherId', rooms: 'roomId' }[section];
@@ -127,7 +131,7 @@
       const message = ready ? '아직 배정된 수업이 없습니다.' : `수업을 배정하려면 학급과 ${forTeacher ? '과목을' : '교사를'} 먼저 등록하세요.`;
       const title = forTeacher ? '담당 수업' : '수업 배정';
       const scope = term && forTeacher ? assignmentScope(item) + ' ' : '';
-      return `<section class="tts-section"><div class="tts-section-head"><h3>${scope}${title}</h3><span class="tts-metadata" data-total>주 ${rows.reduce((sum, req) => sum + Number(req.hours || 0), 0)}시간</span></div>
+      return `<section class="tts-section"><div class="tts-section-head"><h3>${scope}${title}</h3><span class="tts-metadata" data-total>주 ${rows.reduce((sum, req) => sum + Number(req.hours || 0), 0)}차시</span></div>
         ${term && forTeacher ? teacherTermControl(item) : ''}
         ${rows.length ? `<div class="tts-assign-head" aria-hidden="true"><span>학급</span><span>${label}</span><span>주당 시수</span><span>특별실</span></div>
           ${rows.map(req => `<div class="tts-assign-row" data-row="${escape(req.id)}">
@@ -305,7 +309,7 @@
       return `${rule.grade}학년 · ${subject?.name ?? '과목 미지정'}`;
     }
     function ruleSummary(rule) {
-      return rule.mode === 'minimum' ? `선택 시간에 주 ${Number.isInteger(rule.hours) ? rule.hours : '…'}시간 이상` : '선택 시간에만 배정';
+      return rule.mode === 'minimum' ? `선택 시간에 주 ${Number.isInteger(rule.hours) ? rule.hours : '…'}차시 이상` : '선택 시간에만 배정';
     }
     function timeSummary(slots) {
       if (!slots.length) return '시간을 선택해 주세요.';
@@ -390,7 +394,7 @@
     function gradeCountPanel() {
       return `<section class="tts-grade-counts" aria-labelledby="tts-count-title">
         <div class="tts-section-head"><h3 id="tts-count-title">학년별 학급 수</h3><span class="tts-metadata" data-count-summary role="status"></span></div>
-        <p id="tts-count-help" class="tts-help">학년마다 필요한 전체 학급 수를 0~99개로 입력하세요. 설정을 저장하면 부족한 반만 추가합니다. 빈칸은 현재 학급 수를 유지합니다.</p>
+        <p id="tts-count-help" class="tts-help">학년마다 필요한 전체 학급 수를 0~99개로 입력하세요. 부족한 반만 추가합니다. 학급 수를 줄이려면 아래 학급 목록에서 해당 반을 선택해 삭제하세요. 빈칸은 현재 학급 수를 유지합니다.</p>
         <div class="tts-count-inputs">${grades.map(grade => `<label class="tts-field"><span>${grade}학년</span><input type="number" min="0" max="99" step="1" inputmode="numeric" data-grade-count="${grade}" aria-label="${grade}학년 학급 수" aria-describedby="tts-count-help"></label>`).join('')}</div>
       </section><div class="tts-class-editor"></div>`;
     }
@@ -520,6 +524,12 @@
             return;
           }
           counts.push(input.readOnly || input.value === '' ? 0 : input.valueAsNumber);
+          if (!input.readOnly && input.value !== '' && input.valueAsNumber < Number(input.dataset.current)) {
+            feedback.textContent = `${input.dataset.gradeCount}학년은 현재 ${input.dataset.current}개 반입니다. 학급 수를 줄이려면 학급 목록에서 해당 반을 선택해 삭제하세요.`;
+            input.setAttribute('aria-invalid', 'true');
+            input.focus();
+            return;
+          }
         }
         const toAdd = globalThis.TimetableEngine.classesToAdd(draft.classes, counts);
         if (toAdd.length) result.classes = draft.classes.concat(toAdd.map(cls => ({ ...cls, id: newId() })));
@@ -638,7 +648,7 @@
             assignmentScope(draft.teachers.find(t => t.id === req.teacherId));
         }
         const total = related(item).reduce((sum, row) => sum + (Number(row.hours) || 0), 0);
-        body.querySelector('[data-total]').textContent = `주 ${total}시간`;
+        body.querySelector('[data-total]').textContent = `주 ${total}차시`;
       } else if (input.matches('[data-periods]')) {
         draft.periods = Number(input.value);
         const openRule = draft.timeRules.find(entry => entry.id === openRuleId);
@@ -654,7 +664,7 @@
     dialog.addEventListener('click', event => {
       if (event.target === dialog) {
         const rect = dialog.getBoundingClientRect();
-        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) dialog.close();
+        if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) requestClose();
         return;
       }
       const button = event.target.closest('[data-do]');
@@ -663,7 +673,7 @@
       const card = button.closest('[data-rule]');
       const rule = card && draft.timeRules.find(entry => entry.id === card.dataset.rule);
       switch (button.dataset.do) {
-        case 'close': dialog.close(); break;
+        case 'close': requestClose(); break;
         case 'save': save(); break;
         case 'edit-other-term': save(true); break;
         case 'select': select(button.dataset.id); focusListItem(); break;
