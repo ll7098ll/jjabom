@@ -1,0 +1,52 @@
+<svg width="588" height="202" viewBox="0 0 588 202" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="한글·엑셀 문서와 표별 ZIP (dark)">
+  <defs>
+    <clipPath id="jfClip-export-dark">
+      <rect width="588" height="202" rx="16"/>
+    </clipPath>
+    <style>
+      .f-sans { font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
+      .f-mono { font-family: 'JetBrains Mono', 'SF Mono', 'Cascadia Code', Consolas, monospace; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#jfClip-export-dark)">
+    <rect width="588" height="202" fill="#161B22"/>
+    <rect x="392" y="0" width="196" height="202" fill="#1C212B"/>
+    <line x1="392" y1="18" x2="392" y2="184" stroke="#282F3B" stroke-width="1"/>
+
+    <circle cx="32" cy="34" r="4.2" fill="#4DA3F7"/>
+    <text x="44" y="38.2" fill="#7CC0FF" font-size="11.2" font-weight="700" class="f-sans">교육계획서 · 서식 7·8·9</text>
+
+    <text x="26" y="72" fill="#F3F1F6" font-size="21" font-weight="800" letter-spacing="-0.5" class="f-sans">한글·엑셀 문서와 표별 ZIP</text>
+    <text x="26" y="100" fill="#CCC7D4" font-size="12.6" font-weight="500" class="f-sans">교육계획서 본문·교육청 자료 7·8·9·교사·반별 표를</text>
+    <text x="26" y="120" fill="#928B9C" font-size="12.4" font-weight="500" class="f-sans">한 파일 묶음이나 표별 개별 파일 ZIP으로 내려받습니다.</text>
+
+    <text x="26" y="146" fill="#7CC0FF" font-size="11.5" font-weight="700" class="f-sans">출력·내보내기 열기 ↗</text>
+
+    <rect x="26" y="158" width="73" height="22" rx="6" fill="#1C212B" stroke="#2E3440" stroke-width="0.9"/><text x="62.3" y="172.5" text-anchor="middle" fill="#CCC7D4" font-size="10" font-weight="600" class="f-sans">HWPX 한글</text>
+    <rect x="105.6" y="158" width="73" height="22" rx="6" fill="#1C212B" stroke="#2E3440" stroke-width="0.9"/><text x="141.9" y="172.5" text-anchor="middle" fill="#CCC7D4" font-size="10" font-weight="600" class="f-sans">XLSX 엑셀</text>
+    <rect x="185.2" y="158" width="88" height="22" rx="6" fill="#1C212B" stroke="#2E3440" stroke-width="0.9"/><text x="229.3" y="172.5" text-anchor="middle" fill="#CCC7D4" font-size="10" font-weight="600" class="f-sans">표별 파일 ZIP</text>
+
+    <g transform="translate(392, 0)">
+      <rect x="16" y="22" width="164" height="158" rx="12" fill="#161B22" stroke="#2E3440" stroke-width="1"/>
+      <text x="28" y="42" fill="#7CC0FF" font-size="10.2" font-weight="800" class="f-sans">교육계획서 · 시간표 출력</text>
+      <line x1="26" y1="50" x2="170" y2="50" stroke="#282F3B" stroke-width="1"/>
+
+      <rect x="28" y="58" width="138" height="24" rx="6" fill="#1C212B" stroke="#2E3440" stroke-width="0.9"/>
+      <text x="38" y="73.5" fill="#CCC7D4" font-size="9" font-weight="600" class="f-sans">교육계획서 본문 · 자료 7·8·9</text>
+
+      <rect x="28" y="88" width="138" height="24" rx="6" fill="#1C212B" stroke="#2E3440" stroke-width="0.9"/>
+      <text x="38" y="103.5" fill="#CCC7D4" font-size="9" font-weight="600" class="f-sans">교사별 · 반별 · 특별실별 표</text>
+
+      <rect x="28" y="122" width="66" height="26" rx="6" fill="#DF5A87"/>
+      <text x="61" y="138.5" text-anchor="middle" fill="#FFFFFF" font-size="9.5" font-weight="700" class="f-mono">.HWPX</text>
+
+      <rect x="100" y="122" width="66" height="26" rx="6" fill="#34B395"/>
+      <text x="133" y="138.5" text-anchor="middle" fill="#FFFFFF" font-size="9.5" font-weight="700" class="f-mono">.XLSX</text>
+
+      <text x="97" y="166" text-anchor="middle" fill="#6E6878" font-size="8.8" font-weight="600" class="f-mono">한 파일 묶음 · 표별 ZIP</text>
+    </g>
+
+    <rect x="0.75" y="0.75" width="586.5" height="200.5" rx="15.25" stroke="#2E3440" stroke-width="1.5"/>
+  </g>
+</svg>

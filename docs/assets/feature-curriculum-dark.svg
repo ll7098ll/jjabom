@@ -1,0 +1,54 @@
+<svg width="588" height="202" viewBox="0 0 588 202" fill="none" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="학년군 배당과 학교자율시간 (dark)">
+  <defs>
+    <clipPath id="jfClip-curriculum-dark">
+      <rect width="588" height="202" rx="16"/>
+    </clipPath>
+    <style>
+      .f-sans { font-family: 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', 'Noto Sans KR', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif; }
+      .f-mono { font-family: 'JetBrains Mono', 'SF Mono', 'Cascadia Code', Consolas, monospace; }
+    </style>
+  </defs>
+
+  <g clip-path="url(#jfClip-curriculum-dark)">
+    <rect width="588" height="202" fill="#161B22"/>
+    <rect x="392" y="0" width="196" height="202" fill="#1C212B"/>
+    <line x1="392" y1="18" x2="392" y2="184" stroke="#282F3B" stroke-width="1"/>
+
+    <circle cx="32" cy="34" r="4.2" fill="#34B395"/>
+    <text x="44" y="38.2" fill="#5AD2B4" font-size="11.2" font-weight="700" class="f-sans">학년군 2개년 · 자율시간</text>
+
+    <text x="26" y="72" fill="#F3F1F6" font-size="21" font-weight="800" letter-spacing="-0.5" class="f-sans">학년군 배당과 학교자율시간</text>
+    <text x="26" y="100" fill="#CCC7D4" font-size="12.6" font-weight="500" class="f-sans">같은 학생이 두 학년에 걸쳐 배울 교과 시수를 맞추고</text>
+    <text x="26" y="120" fill="#928B9C" font-size="12.4" font-weight="500" class="f-sans">3~6학년 학교자율시간과 미배정 교시를 대조합니다.</text>
+
+    <text x="26" y="146" fill="#5AD2B4" font-size="11.5" font-weight="700" class="f-sans">교육과정 배당 열기 ↗</text>
+
+    <rect x="26" y="158" width="73" height="22" rx="6" fill="#1C212B" stroke="#2E3440" stroke-width="0.9"/><text x="62.3" y="172.5" text-anchor="middle" fill="#CCC7D4" font-size="10" font-weight="600" class="f-sans">2개년 학년군</text>
+    <rect x="105.6" y="158" width="65" height="22" rx="6" fill="#1C212B" stroke="#2E3440" stroke-width="0.9"/><text x="138.0" y="172.5" text-anchor="middle" fill="#CCC7D4" font-size="10" font-weight="600" class="f-sans">학교자율시간</text>
+    <rect x="177.39999999999998" y="158" width="57" height="22" rx="6" fill="#1C212B" stroke="#2E3440" stroke-width="0.9"/><text x="205.9" y="172.5" text-anchor="middle" fill="#CCC7D4" font-size="10" font-weight="600" class="f-sans">시수 대조</text>
+
+    <g transform="translate(392, 0)">
+      <rect x="16" y="22" width="164" height="158" rx="12" fill="#161B22" stroke="#2E3440" stroke-width="1"/>
+      <text x="28" y="42" fill="#5AD2B4" font-size="10.2" font-weight="800" class="f-sans">3–4학년군 시수 배당</text>
+      <line x1="26" y1="50" x2="170" y2="50" stroke="#282F3B" stroke-width="1"/>
+
+      <text x="28" y="69" fill="#CCC7D4" font-size="9" font-weight="600" class="f-sans">국어</text>
+      <rect x="64" y="61" width="102" height="8" rx="4" fill="#222834"/>
+      <rect x="64" y="61" width="94" height="8" rx="4" fill="#DF5A87"/>
+
+      <text x="28" y="89" fill="#CCC7D4" font-size="9" font-weight="600" class="f-sans">수학</text>
+      <rect x="64" y="81" width="102" height="8" rx="4" fill="#222834"/>
+      <rect x="64" y="81" width="82" height="8" rx="4" fill="#4DA3F7"/>
+
+      <text x="28" y="109" fill="#CCC7D4" font-size="9" font-weight="600" class="f-sans">자율</text>
+      <rect x="64" y="101" width="102" height="8" rx="4" fill="#222834"/>
+      <rect x="64" y="101" width="64" height="8" rx="4" fill="#34B395"/>
+
+      <rect x="28" y="126" width="138" height="38" rx="8" fill="#102923" stroke="#225B4E" stroke-width="0.9"/>
+      <text x="97" y="142" text-anchor="middle" fill="#5AD2B4" font-size="9.2" font-weight="800" class="f-sans">목표 vs 편성 자동 대조</text>
+      <text x="97" y="156" text-anchor="middle" fill="#928B9C" font-size="8.5" class="f-mono">2026·2027 연계 저장</text>
+    </g>
+
+    <rect x="0.75" y="0.75" width="586.5" height="200.5" rx="15.25" stroke="#2E3440" stroke-width="1.5"/>
+  </g>
+</svg>
