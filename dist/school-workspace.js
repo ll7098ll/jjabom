@@ -37,8 +37,7 @@
   function newPlan(year) {
     return { ...AcademicEngine.createYear(year), events: AcademicHolidays.forYear(year) };
   }
-  function academicPlan(year, profile) {
-    const raw = rawPlan(year) || newPlan(year);
+  function academicPlan(year, profile, raw = rawPlan(year) || newPlan(year)) {
     if (!profile) return AcademicGrades.prepare(raw);
     const plan = AcademicGrades.prepare({ ...raw, schoolClasses: profile.classes });
     plan.gradeHours = { ...plan.gradeHours, base: plan.gradeHours?.base || copy(profile.gradeHours) };
@@ -197,7 +196,7 @@
   }
   function saveProfile(profile, expectedRevision = null) {
     validateProfile(profile);
-    const old = read(profile.year);
+    const old = readStored(profileKey(profile.year), '학교 기본정보');
     if (expectedRevision !== null && (old?.revision || 0) !== expectedRevision)
       throw new Error('다른 화면에서 학교 정보가 변경되었습니다. 새로고침한 뒤 다시 저장하세요.');
     if (!old) profile = {...profile, teachers:profile.teachers.map(t => ({...t, assignmentMode:t.assignmentMode || 'shared'}))};
@@ -205,10 +204,13 @@
       commit([[activeKey, profile.year]]);
       return old;
     }
-    checkResourceChanges(profile.year, old, profile, [loadTimetable(profile.year, 1), loadTimetable(profile.year, 2)]);
+    const terms = [1,2].map(term => readStored(tableKey(profile.year,term), term + '학기 전담표'));
+    checkResourceChanges(profile.year, old, profile, terms);
     const next = { ...profile, revision: (old?.revision || 0) + 1 };
-    const plan = academicPlan(profile.year, next);
-    if (!old || JSON.stringify(old.gradeHours) !== JSON.stringify(next.gradeHours)) plan.gradeHours.base = copy(next.gradeHours);
+    // Saving a dirty form is also the first step of downloading a backup.
+    // Never replace a plan that failed to parse with an empty school calendar.
+    const source = readStored(planKey(profile.year), '학사일정', oldPlanKey(profile.year));
+    const plan = academicPlan(profile.year, { ...next, gradeHours: old?.gradeHours || {} }, source ?? newPlan(profile.year));
     if (!old) {
       const earlier = get(oldPlanKey(next.year));
       const ids = new Set(next.classes.map(row => row.id));
@@ -217,6 +219,12 @@
         (plan.classPlans ||= {})[row.id] ??= copy(row);
       for (const event of earlier?.events || []) if (event.scope === 'class' && ids.has(event.target) && !previousEvents.has(event.id))
         plan.events.push(copy(event));
+    }
+    if (!old || JSON.stringify(old.gradeHours) !== JSON.stringify(next.gradeHours)) {
+      const hours = { ...plan.gradeHours, base: copy(next.gradeHours) };
+      const issue = AcademicEngine.validateHoursChange(plan, hours);
+      if (issue) throw new Error(issue);
+      plan.gradeHours = hours;
     }
     commit([[profileKey(next.year), next], [planKey(next.year), storedPlan(plan)], [activeKey, next.year]]);
     return next;
@@ -240,6 +248,36 @@
         row.hours, row.roomId || '', Boolean(row.consecutive)]);
     }).sort();
     return JSON.stringify(signature(first)) === JSON.stringify(signature(second));
+  }
+  function pruneTermSettings(model, before = model) {
+    if (!model.preferences && !model.lockedLessons?.length) return model;
+    const next = {...model};
+    if (model.lockedLessons?.length) {
+      const previous = new Map(before.requirements.map(row => [row.id,row]));
+      const current = new Map(model.requirements.map(row => [row.id,row]));
+      // Shared assignments may be removed, split or reuse the ID of a
+      // different class in the peer term. A lock belongs to its original row.
+      const locks = model.lockedLessons.filter(({requirementId}) => {
+        const from = previous.get(requirementId), to = current.get(requirementId);
+        return from && to && from.teacherId === to.teacherId && from.classId === to.classId &&
+          from.subjectId === to.subjectId && Boolean(from.consecutive) === Boolean(to.consecutive) && to.hours >= from.hours;
+      });
+      if (locks.length) next.lockedLessons = locks;
+      else delete next.lockedLessons;
+    }
+    if (model.preferences) {
+      const preferences = {...model.preferences};
+      for (const type of ['teachers','subjects']) {
+        if (!preferences[type]) continue;
+        const ids = new Set(model[type].map(item => item.id));
+        const rows = Object.entries(preferences[type]).filter(([id]) => ids.has(id));
+        if (rows.length) preferences[type] = Object.fromEntries(rows);
+        else delete preferences[type];
+      }
+      if (Object.keys(preferences).length) next.preferences = preferences;
+      else delete next.preferences;
+    }
+    return next;
   }
   function replaceTeacherRows(target, source, teacherIds, inheritSubjects = false) {
     if (!teacherIds.size) return target;
@@ -281,7 +319,7 @@
       requirements.push({ ...row, id, subjectId:linkSubject(row.subjectId) });
       ids.add(id);
     }
-    return { ...target, subjects:[...subjects.values()], requirements };
+    return pruneTermSettings({ ...target, subjects:[...subjects.values()], requirements },target);
   }
   function prepareTermAssignments(activeModel, savedModel, peerModel) {
     const peers = new Map((peerModel?.teachers || []).map(t => [t.id, t]));
@@ -343,7 +381,7 @@
       if (week) current.integration.classes[cls.id] = { week };
     }
     current.periods = Math.max(1, Math.min(8, Math.max(...Object.values(current.integration.grades).flatMap(g => g.hours))));
-    return current;
+    return pruneTermSettings(current);
   }
   function syncModel(year, model, term = 1) {
     const profile = read(year);
@@ -373,6 +411,7 @@
     const needsPeer = peer || peerModel.requirements.some(row =>
       model.teachers.some(t => t.id === row.teacherId && t.assignmentMode === 'separate'));
     const nextPeer = needsPeer ? {...peer, model:peerModel, result:peerAssignmentsChanged ? null : peer?.result || null} : null;
+    if (nextPeer && peerAssignmentsChanged) delete nextPeer.drafts;
     checkResourceChanges(year, old, next, term === 1 ? [payload, nextPeer] : [nextPeer, payload]);
     const entries = [];
     // Common rows affect both editors, even when the other draft hasn't been materialized yet.
@@ -491,39 +530,147 @@
   function bandKeys(year) {
     return [1, 3, 5].flatMap(lower => [year - 1, year].map(first => 'sigan.academic.band.v1.' + first + '.' + lower));
   }
-  function backup(year) {
-    if (!read(year)) throw new Error('학교 기본정보를 먼저 저장하세요.');
-    return { format: 'sigan.school.backup.v1', year, profile: read(year), plan: rawPlan(year),
-      terms: [loadTimetable(year, 1), loadTimetable(year, 2)], bands: Object.fromEntries(bandKeys(year).map(k => [k, get(k)])) };
+  function yearRecords(year) {
+    const keys = [profileKey(year), planKey(year), oldPlanKey(year), tableKey(year,1), tableKey(year,2), ...bandKeys(year)];
+    return Object.fromEntries(keys.map(key => [key, localStorage.getItem(key)]));
   }
-  function validateBackupPlan(plan) {
+  // A failed read must never turn into a null that clears another device's
+  // term or a shared cohort. The normal browsing fallback is unsafe here.
+  function readStored(key, label, fallbackKey) {
+    try {
+      let raw = localStorage.getItem(key);
+      if (raw === null && fallbackKey) {
+        key = fallbackKey;
+        raw = localStorage.getItem(key);
+      }
+      return raw === null ? null : JSON.parse(raw);
+    } catch {
+      throw new Error(label + ' 자료를 읽지 못해 작업을 중단했습니다. 저장 항목을 확인하세요. (' + key + ')');
+    }
+  }
+  function backup(year) {
+    const profile = readStored(profileKey(year), '학교 기본정보');
+    if (!profile) throw new Error('학교 기본정보를 먼저 저장하세요.');
+    const data = { format:'sigan.school.backup.v1', year, profile,
+      plan:readStored(planKey(year), '학사일정', oldPlanKey(year)),
+      terms:[1,2].map(term => readStored(tableKey(year, term), term + '학기 전담표')),
+      bands:Object.fromEntries(bandKeys(year).map(key => [key, readStored(key, '학년군 배당')])) };
+    validateBackup(data);
+    return data;
+  }
+  const record = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+  const hasText = value => typeof value === 'string' && value.trim() !== '';
+  function validateBackupBands(year, bands) {
+    const hours = value => Number.isSafeInteger(value) && value >= 0;
+    const hourMap = value => record(value) && Object.values(value).every(n => n === null || hours(n));
+    const autonomy = value => value === null || (record(value) &&
+      Array.isArray(value.enabledTerms) && value.enabledTerms.every(term => term === 1 || term === 2) &&
+      Array.isArray(value.items) && value.items.every(item => record(item) &&
+        [item.id, item.name, item.groupId].every(text => typeof text === 'string' && text.trim()) &&
+        ['subject','activity'].includes(item.kind) && [0,1,2].includes(item.term) && hours(item.hours)));
+    for (const key of bandKeys(year)) {
+      // An explicit null represents an unused cohort. An absent key cannot
+      // authorize clearing a record shared with another school year.
+      if (!record(bands) || !Object.hasOwn(bands, key))
+        throw new Error('백업 파일에 학년군의 2개년 교과 시간 배당 자료가 누락되었습니다.');
+      const band = bands[key];
+      if (band === null) continue;
+      if (!record(band) || ('hours' in band && !hours(band.hours)) ||
+          ('goals' in band && !hourMap(band.goals)) ||
+          ('targets' in band && (!Array.isArray(band.targets) || band.targets.length !== 2 || !band.targets.every(hourMap))) ||
+          ('autonomy' in band && (!Array.isArray(band.autonomy) || band.autonomy.length > 2 || !band.autonomy.every(autonomy))))
+        throw new Error('백업 파일의 학년군 교과 시간 배당과 학교자율시간 형식을 확인하세요.');
+    }
+  }
+  function validateDocuments(details, inYear) {
+    if (details == null) return;
+    if (!record(details)) throw new Error('백업 파일의 교육계획서 서식 목록을 확인하세요.');
+    const time = value => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+    const optionalText = value => value == null || typeof value === 'string';
+    const lesson = row => grades.includes(row.grade) && inYear(row.date) &&
+      Number.isInteger(row.period) && row.period >= 1 && row.period <= AcademicEngine.MAX_PERIODS;
+    const schemas = {
+      bell:['시정표', row => hasText(row.label) && Number.isInteger(row.scope) && row.scope >= 0 && row.scope <= 9 &&
+        time(row.start) && time(row.end) && row.start < row.end],
+      creative:['창체', row => lesson(row) && hasText(row.area) && hasText(row.activity)],
+      cross:['범교과', row => lesson(row) && hasText(row.topic)],
+      events:['행사', row => hasText(row.event) && optionalText(row.place) && optionalText(row.content)],
+      autonomy:['학교자율시간', row => hasText(row.item) && optionalText(row.purpose) && optionalText(row.content)]
+    };
+    for (const [key, [label, valid]] of Object.entries(schemas)) {
+      const rows = details[key];
+      if (rows != null && (!Array.isArray(rows) || !rows.every(row => record(row) && valid(row))))
+        throw new Error('백업 파일의 교육계획서 ' + label + ' 자료를 확인하세요.');
+    }
+  }
+  function validateBackupPlan(plan, profile) {
     const { start, end } = AcademicEngine.bounds(plan.year);
     const inYear = date => AcademicEngine.isDate(date) && date >= start && date <= end;
+    const validOverrides = rows => record(rows) && Object.entries(rows).every(([grade, week]) =>
+      /^[1-6]$/.test(grade) && Array.isArray(week) && week.length === 5 &&
+      week.every(n => n === null || (Number.isInteger(n) && n >= 0 && n <= AcademicEngine.MAX_PERIODS)));
+    // Grade overrides are sparse. Null inherits the applicable weekly template.
+    const hours = plan.gradeHours;
+    if (hours != null && (!record(hours) || (hours.base != null && !validOverrides(hours.base)) ||
+        (hours.weeks != null && (!record(hours.weeks) || !Object.entries(hours.weeks).every(([date, rows]) =>
+          AcademicEngine.isDate(date) && AcademicEngine.mondayOf(date) === date &&
+          date >= AcademicEngine.mondayOf(start) && date <= AcademicEngine.mondayOf(end) && validOverrides(rows))))))
+      throw new Error('백업 파일의 학년별 기본·주간 교시 수를 확인하세요.');
+    if (plan.teachers != null && (!Array.isArray(plan.teachers) || !plan.teachers.every(t => record(t) && hasText(t.id) && hasText(t.name))))
+      throw new Error('백업 파일의 학사일정 교사 목록을 확인하세요.');
+    validateDocuments(plan.documentDetails, inYear);
+    const classes = new Map(profile.classes.map(cls => [cls.id, cls.grade]));
     const validRow = row => row && grades.includes(row.grade) && Array.isArray(row.versions) && row.versions.length &&
       row.versions.every(v => v && inYear(v.from) && Array.isArray(v.week) && v.week.length === 5 &&
         v.week.every(day => Array.isArray(day) && day.length <= 10 && day.every(cell => cell === null ||
           (typeof cell === 'object' && typeof cell.subjectId === 'string'))));
     if (!inYear(plan.secondTerm) || !Array.isArray(plan.grades) || plan.grades.length !== 6 ||
         !plan.grades.every(validRow) || new Set(plan.grades.map(row => row.grade)).size !== 6 ||
-        !Object.values(plan.classPlans || {}).every(row => row && grades.includes(row.grade) &&
+        (plan.classPlans != null && !record(plan.classPlans)) ||
+        !Object.entries(plan.classPlans || {}).every(([id,row]) => row && classes.has(id) && classes.get(id) === row.grade &&
           (row.versions ? validRow(row) : Boolean(row.termSwaps)) &&
-          (!row.termSwaps || AcademicEngine.validClassSwaps(row.termSwaps))) ||
-        !plan.events.every(event => event && typeof event.id === 'string' && typeof event.title === 'string' && inYear(event.start) &&
-          (!event.end || (inYear(event.end) && event.end >= event.start)) && ['school','class','grades','grade'].includes(event.scope) &&
-          ['note','closed','open','weekday','length','replace'].includes(event.type)))
+          (!row.termSwaps || AcademicEngine.validClassSwaps(row.termSwaps))))
       throw new Error('백업 파일의 학사일정과 기본시간표 형식을 확인하세요.');
+    const targets = {year:plan.year, schoolClasses:profile.classes};
+    const seen = new Set();
+    for (const event of plan.events) {
+      const issue = AcademicEngine.validateEventFields(targets, event);
+      if (issue) throw new Error('백업 파일의 학사일정 · ' + issue);
+      if (seen.has(event.id)) throw new Error('백업 파일에 중복된 일정 식별자가 있습니다.');
+      seen.add(event.id);
+    }
+    // Exercise the same migration and filtering as readPlan, before any write.
+    const prepared = academicPlan(plan.year, profile, plan);
+    if (prepared.events.length !== plan.events.length)
+      throw new Error('백업 파일의 일정 대상 학년과 학급을 확인하세요.');
+  }
+  function validDraftHistory(history) {
+    if (history == null) return true;
+    const valid = rows => Array.isArray(rows) && rows.every(row => row &&
+      ['requirementId','teacherId','classId','subjectId'].every(key => typeof row[key] === 'string' && row[key].trim()) &&
+      Number.isInteger(row.slot) && row.slot >= 0 && row.slot < 40);
+    return Array.isArray(history.options) && history.options.length <= 3 && history.options.every(valid) &&
+      (history.previous == null || valid(history.previous));
   }
   function validateSnapshot(snapshot, term, applied, profile) {
+    const label = term + '학기 ' + (applied ? '적용본' : '편성안');
     if (!snapshot?.model || !['classes','teachers','subjects','requirements'].every(key => Array.isArray(snapshot.model[key])) ||
+        (applied && snapshot.result?.ok !== true) || !validDraftHistory(snapshot.drafts) ||
         (snapshot.result != null && (typeof snapshot.result.ok !== 'boolean' ||
         (snapshot.result.ok && (!Array.isArray(snapshot.result.lessons) || snapshot.result.lessons.some(lesson =>
           !lesson || typeof lesson.classId !== 'string' || typeof lesson.teacherId !== 'string' || !Number.isInteger(lesson.slot) ||
           lesson.slot < 0 || lesson.slot >= 40))))))
-      throw new Error('백업 파일의 전담 편성 자료를 확인하세요.');
-    const lessons = applied && snapshot.result?.ok ? snapshot.result.lessons : undefined;
-    const issue = TimetableEngine.validate(snapshot.model, lessons) || allocationError(snapshot.model);
-    const label = term + '학기 ' + (applied ? '적용본' : '편성안');
+      throw new Error(label + ' · 백업 파일의 전담 편성 자료를 확인하세요.');
+    const issue = (applied ? TimetableEngine.validateSchedule(snapshot.model, snapshot.result.lessons)
+      : TimetableEngine.validateDraft(snapshot.model)) || allocationError(snapshot.model);
     if (issue) throw new Error(label + ' · ' + issue);
+    // Older snapshots can still list unused resources that have since been
+    // removed. Only references in active assignments must survive the restore.
+    if (applied) for (const type of catalog) {
+      const ids = new Set(profile[type].map(item => item.id));
+      for (const item of snapshot.model[type] || []) if (!ids.has(item.id) && usesResource(snapshot.model, type, item.id))
+        throw new Error(label + ' · ' + item.name + '에 연결된 배정을 학교 기본정보에서 확인하세요.');
+    }
     // Sync uses the school catalog after restore. A room or target absent there
     // would disappear or become an invalid ID on the first open of this term.
     for (const room of snapshot.model.rooms || []) {
@@ -540,23 +687,44 @@
       data.terms.some(t => t !== null && (!t?.model || !Array.isArray(t.model.requirements))))
       throw new Error('짜봄의 학년도 백업 파일을 선택하세요.');
     validateProfile(data.profile);
-    validateBackupPlan(data.plan);
+    validateBackupPlan(data.plan, data.profile);
+    validateBackupBands(data.year, data.bands);
     for (const [index, term] of data.terms.entries()) if (term) {
-      if (term.confirmed) validateSnapshot(term.confirmed, index + 1, true, data.profile);
+      if (term.confirmed != null) validateSnapshot(term.confirmed, index + 1, true, data.profile);
       validateSnapshot(term, index + 1, false, data.profile);
     }
   }
-  function restore(data) {
+  function prepareRestore(data) {
+    validateBackup(data);
+    const year = data.year, original = yearRecords(year);
+    const hasRecord = key => original[key] !== null && original[key].trim() !== 'null';
+    return {
+      clearedTerms:[1,2].filter(term => !data.terms[term-1] && hasRecord(tableKey(year,term))),
+      clearedAppliedTerms:[1,2].filter(term => {
+        const incoming = data.terms[term-1];
+        if (!incoming || incoming.confirmed) return false;
+        try { return Boolean(JSON.parse(original[tableKey(year,term)])?.confirmed); }
+        catch { return false; } // A damaged record can still be replaced by a valid backup.
+      }),
+      clearedBands:bandKeys(year).filter(key => data.bands[key] === null && hasRecord(key)).length,
+      apply:() => restore(data, original)
+    };
+  }
+  function restore(data, original) {
     validateBackup(data);
     const year = data.year;
+    // Check immediately before replacing the records, even if the storage
+    // event for another tab has not arrived yet.
+    if (original && Object.entries(original).some(([key, value]) => localStorage.getItem(key) !== value))
+      throw new Error('복원 확인 중 다른 창에서 자료가 변경되었습니다. 최신 자료를 확인한 뒤 백업 파일을 다시 선택하세요.');
     const next = { ...data.profile, revision: (read(year)?.revision || 0) + 1 };
     commit([[profileKey(year), next], [planKey(year), data.plan], ...data.terms.map((t, i) => [tableKey(year, i + 1), t]),
-      ...bandKeys(year).map(k => [k, data.bands?.[k] ?? null]), [activeKey, year]]);
+      ...bandKeys(year).map(k => [k, data.bands[k]]), [activeKey, year]]);
     return next;
   }
   const api = { grades, yearFromLocation, selectYear, read, defaultProfile, saveProfile, readPlan, savePlan, syncModel, loadTimetable,
-    saveTimetable, prepareTermAssignments, reconcileTermAssignments, usesResource, checkRoomCapacity,
-    legacyTimetable, legacyImportIssue, migration, importLegacy, backup, validateBackup, restore };
+    saveTimetable, prepareTermAssignments, reconcileTermAssignments, pruneTermSettings, usesResource, checkRoomCapacity,
+    legacyTimetable, legacyImportIssue, migration, importLegacy, backup, yearRecords, validateBackup, prepareRestore, restore };
   globalThis.SchoolWorkspace = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

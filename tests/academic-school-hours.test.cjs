@@ -14,6 +14,22 @@ function fixture() {
 }
 const count = (plan,id,date) => E.resolveDay(plan,id,date).lessons.length;
 
+test('기본·주별 교시 변경은 기존 충돌과 구별해 새로 발생하는 교시 초과만 차단한다', () => {
+  const plan=fixture();
+  plan.events.push({id:'old',title:'기존 초과',type:'replace',scope:'class',target:'5-1',
+    start:'2027-03-08',fromPeriod:5,toPeriod:5,subjectId:'art'});
+  plan.events.push({id:'length',title:'추가 수업',type:'length',scope:'grade',target:4,
+    start:'2027-03-08',delta:1});
+  const base={4:[10,null,null,null,null]};
+  assert.match(E.validateHoursChange(plan,{base}),/2027-03-08.*4-1.*추가 수업.*11교시/);
+  assert.equal(E.validateHoursChange(plan,{base,weeks:{'2027-03-08':{4:[4,null,null,null,null]}}}),null);
+  plan.events.push({id:'concert',title:'음악회',type:'replace',scope:'grade',target:4,
+    start:'2027-03-08',fromPeriod:5,toPeriod:5,subjectId:'music'});
+  assert.match(E.validateHoursChange(plan,{weeks:{'2027-03-08':{4:[3,null,null,null,null]}}}),
+    /2027-03-08.*4-1.*음악회.*마지막 교시/);
+  assert.equal(count(plan,'4-1','2027-03-08'),5);
+});
+
 test('학년 기본과 월요일 기준 주 예외가 같은 학년 학급에만 적용되고 원본 교과는 복원된다',() => {
   const plan = fixture(), original = JSON.stringify(plan.classes);
   const annual = E.summarize(plan,'4-1').annual;

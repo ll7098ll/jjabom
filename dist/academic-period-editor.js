@@ -137,6 +137,7 @@
       save.disabled = !candidate || !changed;
       if (candidate) preview(ctx, changed ? candidate : ctx.plan, previewPanel);
       else previewPanel.hidden = true;
+      AcademicImpact.inDisclosure(ctx,previewPanel,changed ? candidate : null);
     }
     function refresh(reason) {
       update(reason);
@@ -196,8 +197,7 @@
         ctx.plan.secondTerm = candidate.secondTerm;
         ctx.plan.events = candidate.events;
       }
-      destroy();
-      onFinish(apply);
+      if (onFinish(apply)!==false) destroy();
     }
     for (const input of inputs) {
       const field = input.dataset.periodField;

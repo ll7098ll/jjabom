@@ -21,10 +21,7 @@
     const school = state?.schoolName;
     const requestedYear = Number(new URLSearchParams(location.search).get('year'));
     const year = (school || requestedYear === state?.year) ? state.year : null;
-    for (const { link, path } of yearLinks) {
-      const targetYear = path === 'generator.html' && !school ? null : year;
-      link.setAttribute('href', yearPath(path, targetYear));
-    }
+    for (const { link, path } of yearLinks) link.setAttribute('href', yearPath(path, year));
     entryContext.textContent = school ? year + '학년도' : '새 학년도 준비';
     entryTitle.textContent = school || '우리 학교부터 등록해요';
     primary.firstElementChild.textContent = '학교 기본정보 입력';

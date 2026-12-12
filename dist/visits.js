@@ -245,6 +245,7 @@
       (globalThis.AcademicEngine || require('./academic-engine.js')).bounds(schoolPlan.year);
     for (const [slot, intervals] of bySlot) {
       const checkDates = new Set();
+      const available = new Set();
       for (const {first, visit} of intervals) {
         // Weekly commitments are constant until another visit starts. The academic
         // calendar can move or cancel a weekly lesson on any actual session date.
@@ -264,8 +265,14 @@
         for (const visit of active) {
           const issue = availability.conflict(visit, onConflict);
           if (issue) return issue;
+          if (bounds && !availability.closedClasses.has(visit.classId)) available.add(visit.id);
           availability.reserveVisit(visit);
         }
+      }
+      if (bounds) for (const {visit} of intervals) {
+        if (available.has(visit.id)) continue;
+        onConflict?.([visit.id]);
+        return '기간 수업 ‘' + visit.title + '’의 실제 수업이 0차시입니다. 휴업일과 학급별 운영 교시를 확인해 주세요.';
       }
     }
     return null;

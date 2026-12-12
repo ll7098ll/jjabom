@@ -89,11 +89,51 @@
       Number.isInteger(slot) && slot >= 0 && slot < SLOT_COUNT);
   }
 
-  function validateFields(model) {
+  function preferenceIssue(preferences) {
+    if (preferences == null) return null;
+    const record = value => value && typeof value === 'object' && !Array.isArray(value);
+    const indices = (values, limit) => values == null || (Array.isArray(values) &&
+      values.every(value => Number.isInteger(value) && value >= 0 && value < limit));
+    const count = n => n == null || n === '' || (Number.isInteger(n) && n >= 0 && n <= PERIODS);
+    if (!record(preferences) || !record(preferences.teachers ?? {}) || !record(preferences.subjects ?? {}) ||
+        ['sameGrade','reduceMoves','balanceEdges'].some(key => preferences[key] != null && typeof preferences[key] !== 'boolean'))
+      return '시간표 희망 조건을 확인해 주세요.';
+    for (const t of Object.values(preferences.teachers || {})) {
+      if (!record(t) || !count(t.maxDaily) || !count(t.maxConsecutive) || !count(t.freePeriods))
+        return '교사의 하루 최대·연속 최대·공강 교시 수는 0~8 사이의 정수로 입력하세요.';
+      if (!indices(t.days,DAYS.length) || !indices(t.periods,PERIODS))
+        return '교사의 선호 요일과 교시를 확인해 주세요.';
+    }
+    if (Object.values(preferences.subjects || {}).some(value => value != null && !['','am','pm'].includes(value)))
+      return '과목별 오전·오후 희망 조건을 확인해 주세요.';
+    return null;
+  }
+
+  // Track taught periods separately from unavailable slots. A blocked period
+  // separates two teaching runs and is never counted as a lesson.
+  function teacherLimits(model, teacher) {
+    const pref = model.preferences?.teachers?.[teacher.id];
+    return {maxDaily:pref?.maxDaily || 0, maxConsecutive:pref?.maxConsecutive || 0,
+      taught:new Array(SLOT_COUNT), daily:new Uint8Array(DAYS.length)};
+  }
+
+  function exceededLimit(load, slot, width) {
+    if (load.maxDaily && load.daily[slot >> 3] + width > load.maxDaily) return 'maxDaily';
+    if (!load.maxConsecutive) return null;
+    const start = (slot >> 3) * PERIODS;
+    let run = width;
+    for (let s = slot-1; s >= start && load.taught[s]; s--) run++;
+    for (let s = slot+width; s < start+PERIODS && load.taught[s]; s++) run++;
+    return run > load.maxConsecutive ? 'maxConsecutive' : null;
+  }
+
+  function validateFields(model, draft = false) {
     if (!model || !Number.isInteger(model.periods) || model.periods < 1 || model.periods > PERIODS) {
       return '하루 교시 수를 1부터 8까지의 정수로 설정해 주세요.';
     }
     if (typeof model.spreadDays !== 'boolean') return '과목별 요일 분산 조건을 확인해 주세요.';
+    const preferenceError = preferenceIssue(model.preferences);
+    if (preferenceError) return preferenceError;
     const ids = {};
     const labels = { classes: '학급', teachers: '교사', subjects: '과목', rooms: '특별실', requirements: '수업' };
     for (const [key, label] of Object.entries(labels)) {
@@ -147,12 +187,22 @@
       if (req.consecutive && req.hours % 2) return '2차시씩 연속 편성할 수업의 주당 시수는 짝수로 입력하세요.';
       teacherLoads.set(req.teacherId, (teacherLoads.get(req.teacherId) || 0) + req.hours);
     }
-    if (model.integration) for (const teacher of model.teachers) {
+    for (const teacher of model.teachers) {
       const hours = teacherLoads.get(teacher.id) || 0;
-      if (teacher.maxWeeklyHours != null && hours > teacher.maxWeeklyHours) {
+      if (draft) continue;
+      if (model.integration && teacher.maxWeeklyHours != null && hours > teacher.maxWeeklyHours) {
         return teacher.name + ' 선생님의 주당 배정은 ' + hours + '차시로 학교 기본정보의 상한 ' +
           teacher.maxWeeklyHours + '차시를 넘습니다. ' + (hours - teacher.maxWeeklyHours) + '차시 이상을 다른 교사에게 배정하거나 주당 상한을 수정하세요.';
       }
+      const pref = model.preferences?.teachers?.[teacher.id];
+      if (!hours || (!pref?.maxDaily && !pref?.maxConsecutive)) continue;
+      if ((pref.maxDaily === 1 || pref.maxConsecutive === 1) &&
+          model.requirements.some(req => req.teacherId === teacher.id && req.consecutive))
+        return teacher.name + ' 선생님의 하루 최대 또는 연속 최대 1차시 조건과 2차시 연속 수업을 함께 배정할 수 없습니다.';
+      const rest = pref.maxConsecutive ? Math.floor(model.periods / (pref.maxConsecutive+1)) : 0;
+      const limit = Math.min(pref.maxDaily || PERIODS, model.periods-rest) * DAYS.length;
+      if (hours > limit) return teacher.name + ' 선생님의 하루 최대·연속 최대 조건으로 주 ' + limit +
+        '차시까지 배정할 수 있습니다. 담당 시수는 ' + hours + '차시입니다.';
     }
     for (const cls of model.classes) {
       if (cls.grade != null && !validGrade(cls.grade)) return cls.name + '의 학년은 1~6학년 중에서 선택해 주세요.';
@@ -235,9 +285,85 @@
     return { classBusy, roomBusy, bookedClasses };
   }
 
+  function lockIssue(model, lessons, draft = false) {
+    const locks = model.lockedLessons;
+    if (locks == null) return null;
+    if (!Array.isArray(locks)) return '고정 수업 목록을 확인해 주세요.';
+    if (!locks.length) return null;
+    const requirements = new Map(model.requirements.map(req => [req.id, req]));
+    const classes = new Map(model.classes.map(cls => [cls.id,cls]));
+    const reserved = new Map(), assignedDays = new Map();
+    const allowed = (req,slot) => {
+      const grade = gradeOf(classes.get(req.classId));
+      return Number.isInteger(slot) && slot >= 0 && slot < SLOT_COUNT && slot % PERIODS < model.periods &&
+        fitsAcademic(model,req,slot) && (model.timeRules || []).every(rule => rule.mode !== 'only' ||
+          rule.grade !== grade || rule.subjectId !== req.subjectId || rule.slots.includes(slot));
+    };
+    for (const lock of locks) {
+      const req = requirements.get(lock?.requirementId);
+      if (!req) return '고정 수업에 연결된 담당 수업이 없습니다. 고정을 해제하고 담당 수업을 확인하세요.';
+      const {slot} = lock;
+      const label = '고정 수업 · ' + classes.get(req.classId).name + ' ';
+      if (draft ? !validSlots([slot]) : !allowed(req,slot)) return label + (Number.isInteger(slot) && slot >= 0 && slot < SLOT_COUNT ? slotLabel(slot) : '교시') +
+        '에 배정할 수 없습니다. 운영 교시와 시간 조건을 확인하세요.';
+      if (!reserved.has(req.id)) reserved.set(req.id,new Set());
+      const slots = reserved.get(req.id);
+      if (slots.has(slot)) return label + slotLabel(slot) + '가 중복되었습니다.';
+      slots.add(slot);
+      if (slots.size > req.hours) return label + '고정한 차시가 담당 수업의 주당 시수를 넘습니다.';
+      if (!draft && model.spreadDays) {
+        const key = JSON.stringify([req.classId,req.subjectId,slot >> 3]);
+        const prior = assignedDays.get(key);
+        if (prior && (!req.consecutive || prior.requirementId !== req.id || Math.abs(slot-prior.slot) !== 1 || prior.paired))
+          return label + slotLabel(slot) + '가 과목별 요일 분산 조건과 맞지 않습니다.';
+        assignedDays.set(key,{...lock,paired:Boolean(prior)});
+      }
+    }
+    if (draft) return null;
+    const conflict = validatePlacement(model,locks);
+    if (conflict) return '고정 수업 · ' + conflict;
+    for (const [id, slots] of reserved) {
+      const req = requirements.get(id);
+      if (!req.consecutive) continue;
+      // A single locked half can be completed on either side. Do not fix the
+      // orientation until the solver has checked the other teachers and rooms.
+      let pairs = 0, previous;
+      for (const slot of [...slots].sort((a,b)=>a-b)) {
+        if (previous === slot-1 && (previous >> 3) === (slot >> 3)) { previous = undefined; continue; }
+        previous = slot;
+        pairs++;
+        if (pairs*2 > req.hours || ![slot-1,slot+1].some(other => (slot >> 3) === (other >> 3) &&
+            (slots.has(other) || (allowed(req,other) && !validatePlacement(model,[...locks,{requirementId:id,slot:other}])))))
+          return '고정 수업 · ' + slotLabel(slot) + '를 포함해 같은 날 2차시씩 연속으로 배정할 수 없습니다.';
+      }
+    }
+    if (lessons !== undefined) {
+      for (const {requirementId,slot} of locks) {
+        if (!Array.isArray(lessons) || !lessons.some(item => item?.requirementId === requirementId && item.slot === slot))
+          return '고정 수업 · ' + slotLabel(slot) + ' 수업이 이동했거나 누락되었습니다. 먼저 고정을 해제하세요.';
+      }
+    }
+    return null;
+  }
+
   function validate(model, lessons, onConflict) {
     const fields = validateFields(model);
     if (fields) return fields;
+    const issue = lockIssue(model,lessons);
+    if (issue) {
+      onConflict?.({locked:true});
+      return issue;
+    }
+    return validatePlacement(model,lessons,onConflict);
+  }
+
+  // A draft can legitimately have unsatisfied locks or teacher limits while
+  // it is being edited. Preserve those settings without accepting broken IDs.
+  function validateDraft(model) {
+    return validateFields(model,true) || lockIssue(model,undefined,true) || validatePlacement(model);
+  }
+
+  function validatePlacement(model, lessons, onConflict) {
     const calendar = roomCalendar(model);
     if (calendar.message) {
       if (calendar.conflict) onConflict?.(calendar.conflict);
@@ -245,6 +371,36 @@
     }
     const weekly = lessons === undefined ? null : weeklyConflict(model, lessons, calendar);
     return weekly || validateVisits(model, lessons, onConflict);
+  }
+
+  // The solver also calls validate() on partial placements. Only a complete
+  // schedule can be reused by an editor or restored as the applied timetable.
+  function validateSchedule(model, lessons) {
+    if (!Array.isArray(lessons)) return '전담 시간표의 수업 목록을 확인해 주세요.';
+    const issue = validate(model, lessons);
+    if (issue) return issue;
+    const requirements = new Map(model.requirements.map(req => [req.id, req]));
+    const counts = new Map();
+    for (const lesson of lessons) {
+      const req = requirements.get(lesson.requirementId);
+      if (req.classId !== lesson.classId || req.teacherId !== lesson.teacherId || req.subjectId !== lesson.subjectId ||
+          (lesson.roomId != null && lesson.roomId !== (req.roomId || '')))
+        return '시간표의 학급·교사·과목·특별실이 담당 수업과 일치하지 않습니다.';
+      if (!fitsAcademic(model, req, lesson.slot))
+        return slotLabel(lesson.slot) + ' 수업이 학년·학급 기본시간표와 맞지 않습니다.';
+      counts.set(req.id, (counts.get(req.id) || 0) + 1);
+    }
+    for (const req of model.requirements) {
+      const assigned = counts.get(req.id) || 0;
+      if (assigned !== req.hours) {
+        const cls = model.classes.find(item => item.id === req.classId);
+        const subject = model.subjects.find(item => item.id === req.subjectId);
+        return cls.name + ' ' + subject.name + '의 주당 시수는 ' + req.hours + '차시인데 ' + assigned + '차시가 배정되었습니다.';
+      }
+    }
+    if (!fitsDistribution(model, lessons)) return '수업의 요일 분산과 연속 편성 조건을 확인해 주세요.';
+    if (!matchesTimeRules(model, lessons)) return '학년·과목별 시간 조건에 맞지 않는 배정이 있습니다.';
+    return null;
   }
 
   function validateVisits(model, lessons, onConflict) {
@@ -271,6 +427,10 @@
 
   function fitsTimeRules(model, lessons) {
     if (validate(model) || !Array.isArray(lessons)) return false;
+    return matchesTimeRules(model, lessons);
+  }
+
+  function matchesTimeRules(model, lessons) {
     const rules = model.timeRules || [];
     if (!rules.length) return true;
     const grades = new Map(model.classes.map(cls => [cls.id, gradeOf(cls)]));
@@ -300,6 +460,7 @@
     const requirements = new Map(model.requirements.map(req => [req.id, req]));
     const prior = new Map();
     const roomLessons = new Map();
+    const loads = new Map();
     for (const lesson of lessons) {
       const req = requirements.get(lesson?.requirementId);
       if (!req || !Number.isInteger(lesson.slot) || lesson.slot < 0 ||
@@ -316,6 +477,15 @@
       if (teacher.blocked?.includes(slot)) return conflict(teacher.name + ' 선생님', '수업 불가 시간');
       if (prior.has(teacherKey)) return conflict(teacher.name + ' 선생님', prior.get(teacherKey) + ' 수업');
       if (prior.has(classKey)) return conflict(cls, prior.get(classKey) + ' 수업');
+      if (model.preferences?.teachers?.[teacher.id]) {
+        if (!loads.has(teacher.id)) loads.set(teacher.id,teacherLimits(model,teacher));
+        const load = loads.get(teacher.id);
+        const limit = exceededLimit(load,slot,1);
+        if (limit) return slotLabel(slot) + '에 ' + teacher.name + ' 선생님의 ' +
+          (limit === 'maxDaily' ? '하루 최대 ' : '연속 최대 ') + load[limit] + '차시를 초과합니다.';
+        load.taught[slot] = true;
+        load.daily[slot >> 3]++;
+      }
       if (calendar.classBusy.get(req.classId).has(slot)) {
         const booking = [...rooms.values()].flatMap(r => r.bookings || []).find(b => b.classId === req.classId && b.slot === slot);
         return conflict(cls, booking ? '특별실 고정 사용 ‘' + booking.label + '’' : '수업 불가 시간');
@@ -347,15 +517,15 @@
     return lessons.every(lesson => fitsAcademic(model, requirements.get(lesson.requirementId), lesson.slot));
   }
 
-  function fitsAcademic(model, req, slot) {
+  function fitsAcademic(model, req, slot, datedCell) {
     if (!model.integration) return true;
     const grade = gradeOf(model.classes.find(cls => cls.id === req.classId));
     const template = model.integration.grades?.[grade];
     if (!template) return false;
     const day = Math.floor(slot / PERIODS), period = slot % PERIODS;
-    if (period >= template.hours[day]) return false;
+    if (!Number.isInteger(template.hours?.[day]) || period >= template.hours[day]) return false;
     const week = model.integration.classes?.[req.classId]?.week || template.week;
-    const cell = week?.[day]?.[period];
+    const cell = datedCell || week?.[day]?.[period];
     if (!cell?.subjectId) return true;
     const subject = model.subjects.find(item => item.id === req.subjectId);
     const mappedId = subject?.academicByGrade?.[grade] ?? subject?.academicSubjectId ?? subject?.assignmentSubjectId ?? subject?.id;
@@ -399,7 +569,14 @@
     }
     const classes = new Map(model.classes.map(cls => [cls.id, resource(cls, calendar.classBusy.get(cls.id))]));
     const grades = new Map(model.classes.map(cls => [cls.id, gradeOf(cls)]));
-    const teachers = new Map(model.teachers.map(t => [t.id, resource(t, t.blocked)]));
+    const teachers = new Map(model.teachers.map(t => [t.id, {
+      ...resource(t, t.blocked), ...teacherLimits(model,t), preference:model.preferences?.teachers?.[t.id]
+    }]));
+    const locks = new Map();
+    for (const {requirementId,slot} of model.lockedLessons || []) {
+      if (!locks.has(requirementId)) locks.set(requirementId,[]);
+      locks.get(requirementId).push(slot);
+    }
     const rooms = new Map();
     const visitPeaks = visitCalendar.peakVisitRoomUse(model.visits || []);
     for (const room of model.rooms || []) {
@@ -445,7 +622,7 @@
         // If every candidate is needed, report the already occupied period and resource.
         const occupied = req.hours >= candidates.length && candidates.find(slot => !allowed.includes(slot));
         if (typeof occupied === 'number') {
-          const message = validate(model, [{requirementId:req.id, slot:occupied}]);
+          const message = validatePlacement(model, [{requirementId:req.id, slot:occupied}]);
           if (message) return {conflict:{...conflict, slot:occupied}, message};
         }
         if (req.consecutive) return {conflict, message:label+' 수업을 주 '+req.hours+'차시, 2차시씩 연속으로 배정할 수 없습니다. 같은 날 연이어 가능한 두 교시를 확인하세요.'};
@@ -478,7 +655,8 @@
       pair.meetings += req.hours / width;
       pair.remaining += req.hours;
       pair.days |= days;
-      const group = { req, cls, teacher, participants, pair, available, width, remaining: req.hours, excluded: new Uint8Array(SLOT_COUNT) };
+      const group = { req, cls, teacher, participants, pair, available, width, remaining: req.hours, excluded: new Uint8Array(SLOT_COUNT),
+        locks:locks.get(req.id), preferences:model.preferences, periods:model.periods, grade:grades.get(req.classId) };
       groups.push(group);
       pair.groups.push(group);
       if (allowed.length === req.hours) {
@@ -486,7 +664,7 @@
       }
     }
     if (mandatory.length > 1) {
-      const message = validate(model, mandatory);
+      const message = validatePlacement(model, mandatory);
       if (message) return {message};
     }
     for (const room of rooms.values()) {
@@ -498,6 +676,22 @@
     }
     for (const person of [...classes.values(), ...teachers.values()]) {
       const availableSlots = [...person.available].sort((a,b) => a-b);
+      if (person.maxDaily || person.maxConsecutive) {
+        let capacity = 0;
+        for (let day = 0; day < DAYS.length; day++) {
+          let count = 0, run = 0;
+          for (let p = 0; p < model.periods; p++) {
+            if (person.available.has(day*PERIODS+p) && run < (person.maxConsecutive || PERIODS)) {
+              count++;
+              run++;
+            } else run = 0;
+          }
+          capacity += Math.min(count,person.maxDaily || PERIODS);
+        }
+        if (person.hours > capacity) return {conflict:{teacherId:person.id,availableSlots},
+          message:person.name + ' 선생님의 가능 시간과 하루 최대·연속 최대 조건을 적용하면 주 ' +
+            capacity + '차시까지 배정할 수 있습니다. 담당 시수는 ' + person.hours + '차시입니다.'};
+      }
       if (person.hours > availableSlots.length) {
         const kind = teachers.get(person.id) === person ? 'teacherId' : 'classId';
         const times = availableSlots.length <= 5 ? '(' + availableSlots.map(slotLabel).join(', ') + ')' : '';
@@ -528,7 +722,7 @@
   function isFree(group, slot, spreadDays) {
     return !group.excluded[slot] && group.participants.every(item => item.busy[slot] < item.capacity &&
       (group.width === 1 || item.busy[slot+1] < item.capacity)) &&
-      !(spreadDays && group.pair.daily[slot >> 3]);
+      !(spreadDays && group.pair.daily[slot >> 3]) && !exceededLimit(group.teacher,slot,group.width);
   }
 
   function unreachableMinimum(pair, spreadDays) {
@@ -583,6 +777,142 @@
     return selected;
   }
 
+  const preferred = (indices,value) => !indices?.length || indices.includes(value);
+  const preferredHalf = (half,period) => !half || (half === 'am' ? period < 4 : period >= 4);
+  const sameLocation = (a,b) => a.roomId || b.roomId ? a.roomId === b.roomId : a.classId === b.classId;
+  const sameGradePair = (a,b) => a.grade && a.grade === b?.grade && a.req.classId !== b.req.classId;
+
+  function preferenceCost(group, slot) {
+    const {preferences,teacher,grade,width,req,periods} = group;
+    if (!preferences) return 0;
+    const pref = teacher.preference;
+    const day = slot >> 3, start = day * PERIODS;
+    const half = preferences.subjects?.[req.subjectId];
+    let cost = 0;
+    if (!preferred(pref?.days,day)) cost += 16 * width;
+    if (pref?.freePeriods && teacher.daily[day] + width > periods-pref.freePeriods) cost += 16;
+    for (let s = slot; s < slot + width; s++) {
+      const p = s % PERIODS;
+      if (!preferred(pref?.periods,p)) cost += 16;
+      if (!preferredHalf(half,p)) cost += 16;
+      if (preferences.balanceEdges && (p === 0 || p === periods-1)) cost += 6 * teacher.byPeriod[p];
+    }
+    if (preferences.sameGrade || preferences.reduceMoves) {
+      let before = slot-1, after = slot+width;
+      while (before >= start && !teacher.taught[before]) before--;
+      while (after < start+periods && !teacher.taught[after]) after++;
+      const prev = before >= start ? teacher.taught[before] : null;
+      const next = after < start+periods ? teacher.taught[after] : null;
+      if (preferences.sameGrade && grade) {
+        if (before === slot-1 && sameGradePair(group,prev)) cost -= 14;
+        if (after === slot+width && sameGradePair(group,next)) cost -= 14;
+      }
+      if (preferences.reduceMoves) {
+        if (prev && !sameLocation(req,prev.req)) cost += 10;
+        if (next && !sameLocation(req,next.req)) cost += 10;
+        if (prev && next && !sameLocation(prev.req,next.req)) cost -= 10;
+      }
+    }
+    return cost;
+  }
+
+  // Count meetings, including a double period as one. Mandatory separate
+  // days and teaching limits split the week into independent runs. For
+  // example, two classes meeting daily have five possible links, not nine.
+  function gradeLinkTarget(rows,model,pref) {
+    const limit = Math.min(model.periods,pref?.maxDaily || PERIODS,pref?.maxConsecutive || PERIODS);
+    if (limit < 2) return 0;
+    const grades = new Map();
+    for (let i = 0; i < rows.length; i++) {
+      const {req,grade} = rows[i];
+      const width = req.consecutive ? 2 : 1;
+      if (width === 2) i++;
+      if (!grade || width >= limit) continue;
+      if (!grades.has(grade)) grades.set(grade,{count:0,hours:0,classes:new Map(),subjects:new Map()});
+      const data = grades.get(grade);
+      data.count++;
+      data.hours += width;
+      data.classes.set(req.classId,(data.classes.get(req.classId) || 0)+1);
+      if (model.spreadDays) {
+        const key = pairKey(req.classId,req.subjectId);
+        data.subjects.set(key,(data.subjects.get(key) || 0)+1);
+      }
+    }
+    let target = 0;
+    for (const {count,hours,classes,subjects} of grades.values()) {
+      if (classes.size < 2) continue;
+      const doubles = hours-count;
+      const runs = Math.max(Math.ceil(hours/limit),Math.ceil(doubles/Math.floor(limit/2)),...subjects.values());
+      // Each meeting outside the most frequent class can link on either side.
+      target += Math.min(count-runs,2*(count-Math.max(...classes.values())));
+    }
+    return target;
+  }
+
+  // Each active preference contributes the fraction of matching opportunities.
+  // Keep hard constraints in validateSchedule so no score can excuse a clash.
+  function quality(model, lessons) {
+    const prefs = model.preferences || {}, unmet = [];
+    const requirements = new Map(model.requirements.map(req => [req.id,req]));
+    const grades = new Map(model.classes.map(cls => [cls.id,gradeOf(cls)]));
+    const byTeacher = new Map(), bySubject = new Map();
+    const ratios = [];
+    function evaluate(label, missed, total) {
+      if (!total) return;
+      ratios.push(1 - missed/total);
+      if (missed) unmet.push(label + ' · ' + missed + '/' + total + '회 미반영');
+    }
+    for (const lesson of lessons || []) {
+      const req = requirements.get(lesson.requirementId) || lesson;
+      if (!byTeacher.has(req.teacherId)) byTeacher.set(req.teacherId,[]);
+      if (!bySubject.has(req.subjectId)) bySubject.set(req.subjectId,[]);
+      byTeacher.get(req.teacherId).push({slot:lesson.slot,req,grade:grades.get(req.classId)});
+      bySubject.get(req.subjectId).push(lesson.slot % PERIODS);
+    }
+    const edges = [[],[]];
+    for (const teacher of model.teachers) {
+      const rows = byTeacher.get(teacher.id);
+      if (!rows?.length) continue;
+      const pref = prefs.teachers?.[teacher.id], label = teacher.name + ' · ';
+      if (pref?.days?.length) evaluate(label+'선호 요일',rows.filter(l => !preferred(pref.days,l.slot >> 3)).length,rows.length);
+      if (pref?.periods?.length) evaluate(label+'선호 교시',rows.filter(l => !preferred(pref.periods,l.slot % PERIODS)).length,rows.length);
+      const daily = new Uint8Array(DAYS.length);
+      let moves = 0, transitions = 0, adjacent = 0;
+      rows.sort((a,b)=>a.slot-b.slot);
+      for (let i = 0; i < rows.length; i++) {
+        const row = rows[i], prev = rows[i-1];
+        daily[row.slot >> 3]++;
+        if (!prev || (prev.slot >> 3) !== (row.slot >> 3)) continue;
+        transitions++;
+        if (!sameLocation(row.req,prev.req)) moves++;
+        if (row.slot === prev.slot+1 && sameGradePair(row,prev)) adjacent++;
+      }
+      if (pref?.freePeriods) evaluate(label+'하루 공강 '+pref.freePeriods+'교시 확보',
+        daily.filter(count => model.periods-count < pref.freePeriods).length,DAYS.length);
+      if (prefs.sameGrade) {
+        const links = gradeLinkTarget(rows,model,pref);
+        evaluate(label+'같은 학년 연속 배정',Math.max(0,links-adjacent),links);
+      }
+      if (prefs.reduceMoves) evaluate(label+'수업 장소 이동 최소화',moves,transitions);
+      if (prefs.balanceEdges) {
+        edges[0].push(rows.filter(row => row.slot % PERIODS === 0).length);
+        edges[1].push(rows.filter(row => row.slot % PERIODS === model.periods-1).length);
+      }
+    }
+    for (const subject of model.subjects) {
+      const half = prefs.subjects?.[subject.id], periods = bySubject.get(subject.id);
+      if (half && periods) evaluate(subject.name+' · '+(half === 'am' ? '오전' : '오후')+' 선호',
+        periods.filter(p => !preferredHalf(half,p)).length,periods.length);
+    }
+    if (prefs.balanceEdges) for (const [i,counts] of edges.entries()) {
+      if (counts.length < 2 || (i === 1 && model.periods === 1)) continue;
+      const difference = Math.max(...counts)-Math.min(...counts);
+      evaluate((i === 0 ? '1교시' : '마지막 교시')+' 교사별 배정 균형',Math.max(0,difference-1),DAYS.length-1);
+    }
+    const mean = ratios.length ? ratios.reduce((sum,n)=>sum+n,0)/ratios.length : 1;
+    return {score:Math.max(0,Math.min(unmet.length ? 99 : 100,Math.round(mean*100))),unmet};
+  }
+
   function scoreOption(group, slot, occupancy) {
     const { cls, teacher, pair } = group;
     const day = slot >> 3;
@@ -590,10 +920,22 @@
     const quotasMet = pair.minima.reduce((count, quota) =>
       count + Number(quota.count < quota.hours && quota.slots.has(slot)), 0);
     return 2 * (cls.daily[day] + teacher.daily[day]) + 3 * pair.daily[day] +
-      cls.byPeriod[period] + teacher.byPeriod[period] + occupancy[slot] + 3 * Math.random() - 20 * quotasMet;
+      cls.byPeriod[period] + teacher.byPeriod[period] + occupancy[slot] + 3 * Math.random() - 20 * quotasMet +
+      preferenceCost(group,slot);
   }
 
   function nextOptions(groups, constrained, spreadDays, occupancy) {
+    // Locks are required positions, not an extra set of classes. Cover them
+    // with the same placements and quota accounting as all regular lessons.
+    for (const group of groups) {
+      if (!group.locks) continue;
+      const slot = group.locks.find(s => group.teacher.taught[s] !== group);
+      if (slot === undefined) continue;
+      if (!group.remaining) return [];
+      const options = group.available.filter(s => s <= slot && slot < s + group.width && isFree(group,s,spreadDays))
+        .map(s => ({group,slot:s,score:scoreOption(group,s,occupancy)}));
+      return options.sort((a,b)=>a.score-b.score);
+    }
     const next = nextGroup(groups, spreadDays);
     if (!next) return [];
     // An unmet minimum must receive another lesson from at least one eligible teacher.
@@ -628,6 +970,7 @@
       participant.daily[day] += change;
       participant.byPeriod[period] += change;
     }
+    group.teacher.taught[slot] = change > 0 ? group : undefined;
     group.pair.daily[day] += change;
     group.pair.remaining -= change;
     for (const quota of group.pair.minima) {
@@ -647,7 +990,8 @@
       if ((++steps % 16 === 0) && Date.now() >= deadline) return { timedOut: true };
       if (choose) {
         if (stack.length === total) {
-          if (constrained.every(pair => pair.minima.every(quota => quota.count >= quota.hours))) {
+          if (constrained.every(pair => pair.minima.every(quota => quota.count >= quota.hours)) &&
+              groups.every(group => !group.locks || group.locks.every(slot => group.teacher.taught[slot] === group))) {
             return { lessons: stack.flatMap(({ active: { group: { req, width }, slot } }) => Array.from({length:width}, (_, offset) => ({
               requirementId: req.id, classId: req.classId, teacherId: req.teacherId,
               subjectId: req.subjectId, slot:slot + offset
@@ -684,6 +1028,8 @@
   function generate(model) {
     const issue = validateFields(model);
     if (issue) return { ok: false, message: issue };
+    const locked = lockIssue(model);
+    if (locked) return {ok:false,message:locked,conflict:{locked:true}};
     const calendar = roomCalendar(model);
     if (calendar.message) return { ok: false, ...calendar };
     const visitIssue = validateVisits(model);
@@ -693,18 +1039,33 @@
       return { ok: false, message: '배정할 수업을 한 개 이상 추가해 주세요.' };
     }
     const deadline = Date.now() + 1400;
-    for (let attempt = 0; attempt < 3; attempt++) {
+    const unavailable = model.integration?.unavailable;
+    // Try a whole timetable with at least one teaching date for every slot.
+    // If a lock or another constraint prevents it, keep the ordinary weekly
+    // search available so the user can inspect and acknowledge the omissions.
+    const preferDated = unavailable instanceof Map && unavailable.size > 0;
+    for (let attempt = preferDated ? -1 : 0; attempt < 3; attempt++) {
       const { groups, constrained, message, conflict } = prepare(model, calendar);
       if (message) return { ok: false, message, conflict };
+      if (attempt < 0) for (const group of groups) {
+        const blocked = unavailable.get(group.req.id);
+        if (blocked) group.available = group.available.filter(slot =>
+          !blocked.has(slot) && (group.width === 1 || !blocked.has(slot+1)));
+      }
       const slice = Math.max(20, Math.floor((deadline - Date.now()) / (3 - attempt)));
       const result = search(groups, constrained, model.spreadDays, Date.now() + slice);
       if (result.lessons) return { ok: true, lessons: result.lessons };
+      if (attempt < 0) continue;
       if (!result.timedOut) {
+        if (model.lockedLessons?.length) return {ok:false, conflict:{locked:true},
+          message:'고정 수업을 유지하면서 모든 수업을 함께 배정할 수 없습니다. 고정 교시와 배정 조건을 확인하세요.'};
+        if (groups.some(group => group.teacher.maxDaily || group.teacher.maxConsecutive))
+          return {ok:false,message:'모든 수업을 함께 배정할 수 없습니다. 교사별 하루 최대·연속 최대 교시와 수업 가능 시간을 확인하세요.'};
         return { ok: false, message: '모든 수업을 함께 배정할 수 없습니다. 교사·학급의 수업 불가 시간, 특별실 지정, 과목별 시수 또는 시간 조건을 조정해 주세요.' };
       }
     }
     return { ok: false, message: '제한 시간 안에 시간표를 찾지 못했습니다. 다시 생성하거나 수업 조건을 조정해 주세요.' };
   }
 
-  globalThis.TimetableEngine = Object.freeze({ defaultModel, generate, validate, gradeOf, classesToAdd, fitsTimeRules, fitsRoomRules, fitsDistribution, DAYS, PERIODS });
+  globalThis.TimetableEngine = Object.freeze({ defaultModel, generate, validate, validateDraft, validateSchedule, quality, gradeOf, classesToAdd, fitsTimeRules, fitsRoomRules, fitsDistribution, fitsAcademic, DAYS, PERIODS });
 })();

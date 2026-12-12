@@ -154,6 +154,33 @@
     return event.type === 'length' && event.category === 'adjustmentPeriod';
   }
 
+  // A recurring adjustment runs on teaching days only. Explicit one-day
+  // changes and open-day requests still conflict with a managed vacation.
+  function closureConflict(rows, events, closed, previous) {
+    const prior = previous?.events.find(e => e.type === 'closed' && e.id === closed.id &&
+      e.yearRangeRole === closed.yearRangeRole && e.yearEndRole === closed.yearEndRole);
+    for (const event of events) {
+      if (event.type === 'closed' || event.type === 'note' || isAdjustmentPeriod(event)) continue;
+      const first = event.start > closed.start ? event.start : closed.start;
+      const eventEnd = event.end || event.start, closedEnd = closed.end || closed.start;
+      const last = eventEnd < closedEnd ? eventEnd : closedEnd;
+      if (first > last) continue;
+      // Editors keep untouched teaching events but rebuild managed vacations.
+      // Only flag newly closed rows or dates for a pre-existing conflict.
+      const existing = prior && previous.events.includes(event);
+      for (const row of rows) {
+        if (!appliesTo(closed, row) || !appliesTo(event, row)) continue;
+        if (existing && appliesTo(prior, row) && prior.start <= first) {
+          const until = prior.end || prior.start;
+          if (last <= until) continue;
+          if (first <= until) return { row, event, date: isoDate(Date.parse(until) + DAY_MS) };
+        }
+        return { row, event, date: first };
+      }
+    }
+    return null;
+  }
+
   function fixedPeriods(event, grade, weekday) {
     return isAdjustmentPeriod(event) ? event.gradePeriods?.[grade]?.[weekday] : event.periods;
   }
@@ -304,6 +331,54 @@
     return Number.isInteger(number) && number >= 1 && number <= MAX_PERIODS;
   }
 
+  // Only replacements and relative hour adjustments can become invalid when
+  // the grade baseline or a weekly override changes. Use the same daily rules
+  // for class exceptions, weekday swaps and adjustment periods as the reports.
+  function validateHoursChange(plan, gradeHours) {
+    const dates = new Set();
+    const { start, end } = bounds(plan.year);
+    for (const event of plan.events || []) {
+      if (event.type !== 'replace' && !(event.type === 'length' && event.delta != null)) continue;
+      const last = event.end || event.start;
+      for (const date of datesBetween(event.start < start ? start : event.start, last > end ? end : last)) dates.add(date);
+    }
+    return changedDayIssue(plan, { ...plan, gradeHours }, dates);
+  }
+
+  // Shortening or removing a vacation may reactivate two adjustment periods
+  // that were allowed to overlap only while the school was closed.
+  function validateReopening(plan, next) {
+    const periods = next.events.filter(isAdjustmentPeriod);
+    if (periods.length < 2) return null;
+    const dates = new Set();
+    for (const old of plan.events) {
+      if (old.type !== 'closed' || !(old.yearRangeRole || old.yearEndRole)) continue;
+      for (const date of datesBetween(old.start, old.end || old.start)) {
+        if (periods.filter(p => p.start <= date && date <= (p.end || p.start)).length > 1) dates.add(date);
+      }
+    }
+    return changedDayIssue(plan, next, dates);
+  }
+
+  function changedDayIssue(plan, next, dates) {
+    if (!dates.size) return null;
+    const before = new Map(validationRows(plan).map(row => [row.id, row]));
+    const after = validationRows(next);
+    for (const date of [...dates].sort()) {
+      for (const row of after) {
+        const issues = resolve(next, row, date).issues;
+        if (!issues.length) continue;
+        const previous = resolve(plan, before.get(row.id), date).issues;
+        const conflict = issues.find(issue => !previous.some(old => old.message === issue.message &&
+          old.ids.length === issue.ids.length && old.ids.every((id,i) => id === issue.ids[i])));
+        if (!conflict) continue;
+        const titles = next.events.filter(event => conflict.ids.includes(event.id)).map(event => event.title);
+        return [date, row.name, ...titles, conflict.message].join(' · ');
+      }
+    }
+    return null;
+  }
+
   function changedConflict(plan, event, existing) {
     const nextEvents = (plan.events || []).filter(item => item.id !== (event || existing).id);
     if (event) nextEvents.push(event);
@@ -335,7 +410,9 @@
     return changedConflict(plan, null, existing);
   }
 
-  function validateEvent(plan, event) {
+  // Backup validation also needs the shape and target checks. Existing
+  // calendar conflicts are handled separately from unreadable records.
+  function validateEventFields(plan, event) {
     if (!event || typeof event.id !== 'string' || !event.id.trim()) return '일정 식별자를 확인해 주세요.';
     if (typeof event.title !== 'string' || !event.title.trim()) return '일정 이름을 입력해 주세요.';
     const { start, end } = bounds(plan.year);
@@ -378,12 +455,21 @@
         if (typeof cell.subjectId !== 'string' || !cell.subjectId.trim()) return period + '교시의 과목을 선택해 주세요.';
       }
     }
+    return null;
+  }
+
+  function validateEvent(plan, event) {
+    const issue = validateEventFields(plan, event);
+    if (issue) return issue;
     const existing = (plan.events || []).find(item => item.id === event.id);
     if (event.type === 'note' && (!existing || existing.type === 'note')) return null;
     return changedConflict(plan, event, existing);
   }
 
-  const api = { MAX_PERIODS, isDate, bounds, createYear, gradeRows, validationRows, classVersions, validClassSwaps, makeWeek, mondayOf, gradeDayLength, datesBetween, appliesTo, effectiveVersion, resolveDay, summarize, validateEvent, validateRemoval };
+  const api = { MAX_PERIODS, isDate, bounds, createYear, gradeRows, validationRows,
+    closureConflict, validateHoursChange, validateReopening,
+    classVersions, validClassSwaps, makeWeek, mondayOf, gradeDayLength, datesBetween, appliesTo, effectiveVersion, resolveDay,
+    summarize, validateEventFields, validateEvent, validateRemoval };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   globalThis.AcademicEngine = api;
 })();

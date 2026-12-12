@@ -35,16 +35,17 @@
       <section><h3>학년별 하루 교시</h3><p class="hint">월~금이 같으면 ‘일괄’에 한 번만 입력하세요. 다른 요일은 개별로 바꿀 수 있습니다. 빈칸은 기존 편성을 따르고, 토·일요일과 휴업일은 건너뜁니다.</p>
       <div class="adj-grid"><table><thead><tr><th scope="col">학년</th><th scope="col" class="adj-all">일괄</th>
       ${days.map(d=>'<th scope="col">'+d+'</th>').join('')}<th scope="col"><span class="adj-sr">행 지우기</span></th></tr></thead><tbody>${rows}</tbody></table></div></section>
-      <section class="adj-preview"><h3>운영 시수 미리보기</h3><div data-preview aria-live="polite"></div></section>
+      <section class="adj-preview"><h3>운영 시수 미리보기</h3><div data-preview aria-live="polite"></div><div data-impact></div></section>
       <p class="error adj-error" role="alert"></p><div class="button-row">
       ${original?'<button class="outline-btn adj-remove" type="button" data-remove>기간 삭제</button>':''}
       <button type="button" class="outline-btn" data-hwpx>한글 파일 받기</button>
+      <button type="button" class="outline-btn" data-xlsx>엑셀 파일 받기</button>
       <button type="button" class="outline-btn" data-cancel>취소</button><button type="submit" class="primary-btn">기간 저장</button></div></form>`);
     const form=body.querySelector('.adj-form'), fields=form.elements, feedback=form.querySelector('.adj-error');
     const gradeRows=[...form.querySelectorAll('tr[data-grade]')];
     const dialog=form.closest('dialog');
     const listeners=new AbortController();
-    let timer;
+    let timer, deleting=false;
     function stop() {clearTimeout(timer); listeners.abort();}
     dialog.addEventListener('close',stop,{once:true,signal:listeners.signal});
 
@@ -67,6 +68,8 @@
     }
     function preview() {
       const area=form.querySelector('[data-preview]'), value=draft();
+      const impact=form.querySelector('[data-impact]');
+      impact.replaceChildren();
       if (!form.checkValidity() || !value.target.length) {
         area.classList.remove('error');
         area.textContent='기간과 조정할 교시를 입력하면 학년별 변동을 확인할 수 있습니다.';
@@ -97,6 +100,7 @@
         return `<tr><th scope="row">${row.grade}학년</th><td>${before}</td><td>${after}</td><td>${signed(changes[0])}</td><td>${signed(changes[1])}</td></tr>`;
       }).join('');
       area.innerHTML=`<p class="hint">${start} ~ ${end} · 단위 차시</p><table><thead><tr><th scope="col">학년</th><th scope="col">변경 전</th><th scope="col">적용 후</th><th scope="col">1학기 증감</th><th scope="col">2학기 증감</th></tr></thead><tbody>${items}</tbody></table>`;
+      if (hasChanges()) AcademicImpact.render(ctx,impact,next);
     }
     function schedulePreview() {
       feedback.textContent='';
@@ -160,22 +164,41 @@
       ctx.close();
       ctx.notify(remove?'조정 기간을 삭제했습니다.':'학년별 조정 기간을 저장했습니다.');
     }
-    form.onsubmit=e=>{e.preventDefault();apply(false);};
-    form.querySelector('[data-hwpx]').onclick=()=>{
+    form.onsubmit=e=>{e.preventDefault();apply(deleting);};
+    function download(format) {
       if(!form.reportValidity()) return;
       const value=draft();
-      if(!value.target.length) {feedback.textContent='한글 파일에 담을 학년의 교시를 입력하세요.';return;}
+      if(!value.target.length) {feedback.textContent='파일에 담을 학년의 교시를 입력하세요.';return;}
       const error=E.validateEvent(ctx.plan,value);
       if(error) {feedback.textContent=error;return;}
       const plan={...ctx.plan,events:proposed(ctx.plan.events,value)};
+      const label=format==='xlsx' ? '엑셀' : '한글';
       try {
+        const tables=AcademicExportTables.adjustments({...ctx,plan},value.id);
         AcademicExports.downloadTables(ctx.year+'학년도 조정기·단축기 '+value.start+' '+value.title,
-          AcademicExportTables.adjustments({...ctx,plan},value.id));
-        ctx.notify('현재 입력한 기간과 교시를 한글 파일로 내보냈습니다.');
-      } catch {feedback.textContent='조정기·단축기 한글 파일을 만들지 못했습니다.';}
-    };
+          AcademicExports.withPlanStatus(tables,plan),format);
+        ctx.notify('현재 입력한 기간과 교시를 '+label+' 파일로 내보냈습니다.');
+      } catch {feedback.textContent='조정기·단축기 '+label+' 파일을 만들지 못했습니다.';}
+    }
+    form.querySelector('[data-hwpx]').onclick=()=>download('hwpx');
+    form.querySelector('[data-xlsx]').onclick=()=>download('xlsx');
     if(original) form.querySelector('[data-remove]').onclick=()=>{
-      if(window.confirm('‘'+original.title+'’ 기간을 삭제하고 기존 교시로 되돌릴까요?')) apply(true);
+      clearTimeout(timer);
+      deleting=!deleting;
+      feedback.textContent='';
+      const submit=form.querySelector('[type=submit]');
+      submit.textContent=deleting ? '삭제 확정' : '기간 저장';
+      submit.formNoValidate=deleting;
+      form.querySelector('[data-remove]').textContent=deleting ? '삭제 취소' : '기간 삭제';
+      for(const section of form.querySelectorAll('.adj-saved,.adj-dates,section:not(.adj-preview),[data-hwpx],[data-xlsx]')) {
+        section.hidden=deleting;
+      }
+      form.querySelector('.adj-preview h3').textContent=deleting ? '기간 삭제 미리보기' : '운영 시수 미리보기';
+      if (!deleting) {preview();return;}
+      const area=form.querySelector('[data-preview]');
+      area.classList.remove('error');
+      area.textContent='‘'+original.title+'’ 기간을 삭제하면 기존 편성으로 돌아갑니다.';
+      AcademicImpact.render(ctx,form.querySelector('[data-impact]'),{...ctx.plan,events:proposed(ctx.plan.events,null)});
     };
     preview();
   }

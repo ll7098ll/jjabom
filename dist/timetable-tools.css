@@ -1,0 +1,97 @@
+.draft-bar, .draft-tools, .draft-row, .draft-dialog > header {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 8px;
+}
+.draft-bar { justify-content: space-between; padding: 9px 16px; }
+.draft-bar .selection-output { padding: 0; }
+.draft-tools { flex: 1 1 420px; font-size: .8rem; color: var(--jb-muted); }
+#draft-hint:not(:empty) { flex: 1 1 200px; line-height: 1.55; word-break: keep-all; }
+.draft-tools button, #lesson-tools button, .draft-dialog button:not(.icon-btn) {
+  border: 1px solid var(--jb-line); background: white; border-radius: 6px;
+  padding: 7px 11px; font: inherit; font-weight: 650; color: var(--jb-ink);
+}
+.draft-tools button { padding: 5px 9px; }
+#check-draft, #move-lesson, .draft-dialog button[data-use]:enabled {
+  color: var(--brand-ink); background: var(--brand-wash); border-color: var(--brand-line);
+}
+:is(.draft-bar, #lesson-tools, .draft-dialog) button:disabled { cursor: default; opacity: .5; }
+:is(.draft-bar, #lesson-tools, .draft-dialog) button:enabled:hover { border-color: var(--brand-ink); }
+.lesson[draggable=true] { cursor: grab; }
+.timetable td.drop-target { box-shadow: inset 0 0 0 2px var(--brand-ink); background: var(--brand-wash); }
+.lock-mark { float: right; font-size: .68rem; font-weight: 700; color: var(--strong); border: 1px solid var(--line); background: white; padding: 1px 4px; border-radius: 4px; }
+.lesson-dialog { width: min(420px, calc(100% - 24px)); max-height: calc(100dvh - 24px); overflow: auto; }
+.lesson-dialog dd { overflow-wrap: anywhere; }
+#lesson-tools { font-size: .87rem; }
+.lesson-actions, .lesson-target { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+#lesson-rule, #move-info, #lesson-error { margin: 9px 0 14px; line-height: 1.55; }
+#lesson-rule { color: var(--jb-muted); }
+#move-editor { padding: 14px; margin-bottom: 12px; background: var(--jb-subtle); border-radius: 8px; }
+#move-editor label { display: block; margin-bottom: 8px; min-width: 0; font-weight: 650; }
+:is(.draft-dialog, #move-editor) select {
+  font: inherit; font-weight: 500; border: 1px solid var(--jb-line); border-radius: 6px;
+  color: var(--jb-ink); background: white; padding: 7px; max-width: 100%;
+}
+#move-editor select { display: block; margin-top: 5px; width: 100%; }
+#lesson-tools #move-save, #make-options, #confirm-review {
+  background: var(--brand-ink); color: white; border-color: var(--brand-ink);
+}
+#move-save { width: 100%; }
+.draft-dialog {
+  box-sizing: border-box; width: min(920px, calc(100% - 24px)); max-height: calc(100dvh - 32px);
+  overflow: auto; padding: 0 22px 22px; background: white; color: var(--jb-ink);
+  border-radius: 14px; border: 1px solid var(--jb-line); font-size: .9rem; line-height: 1.6;
+  overflow-wrap: anywhere; overscroll-behavior: contain;
+}
+.draft-dialog::backdrop { background: var(--jb-overlay, rgb(35 35 42 / .42)); }
+.draft-dialog > header {
+  position: sticky; top: 0; z-index: 2; background: white;
+  justify-content: space-between; padding: 14px 0; border-bottom: 1px solid var(--jb-line);
+}
+.draft-dialog form { margin: 0; }
+.draft-dialog .icon-btn { font-size: 1.45rem; }
+.draft-dialog h2 { font-size: 1.22rem; margin: 0; }
+.draft-dialog h3 { font-size: 1rem; margin: 18px 0 5px; }
+.draft-dialog p, #option-status { color: var(--jb-muted); margin: 10px 0; }
+.draft-dialog a, .draft-score, .review-status { color: var(--brand-ink); }
+.draft-dialog a { display: inline-block; padding-block: 5px; }
+#save-current[hidden] { display: none; }
+#save-current { padding: 10px; background: var(--jb-subtle); border-radius: 8px; margin-top: 10px; }
+.draft-dialog .draft-error, .draft-error, #lesson-error { color: #a02523; }
+#lesson-error:empty, #draft-error:empty { display: none; }
+.draft-dialog details { padding: 7px 0; }
+.draft-dialog summary { cursor: pointer; font-weight: 650; }
+.draft-dialog ul { margin: 8px 0; padding-left: 20px; }
+.draft-dialog li + li { margin-top: 6px; }
+.issue-list { border-bottom: 1px solid var(--jb-line); }
+.issue-list ul { max-height: 32vh; overflow: auto; }
+.issue-list button[data-when] { font-size: .83rem; padding: 3px 6px; color: var(--brand-ink); }
+.apply-review { justify-content: flex-end; margin-top: 16px; }
+.apply-review label { display: flex; align-items: center; gap: 7px; color: #a02523; cursor: pointer; }
+#acknowledge-empty { flex: 0 0 16px; height: 16px; margin: 0; accent-color: var(--brand-ink); }
+.draft-counts, #option-cards { display: grid; gap: 10px; margin: 14px 0; }
+.draft-counts { grid-template-columns: repeat(4,minmax(0,1fr)); }
+.draft-counts div { background: var(--jb-subtle); border-radius: 8px; padding: 12px; }
+.draft-counts dt { font-size: .82rem; color: var(--jb-muted); }
+.draft-counts dd { margin: 0; font-size: 1.04rem; font-weight: 700; }
+#option-cards { grid-template-columns: repeat(auto-fit,minmax(min(100%,220px),1fr)); }
+#option-cards section { border: 1px solid var(--jb-line); border-radius: 9px; padding: 14px; display: flex; flex-direction: column; }
+#option-cards h3 { margin: 0; }
+#option-cards button { margin-top: auto; }
+#option-cards ul { max-height: 170px; overflow: auto; font-size: .82rem; }
+.draft-score { font-size: 1.25rem; margin-right: 8px; }
+.draft-scroll, #option-grid { overflow: auto; max-height: 43vh; margin-top: 10px; border: 1px solid var(--jb-line); border-radius: 8px; }
+.draft-dialog table { border-collapse: separate; border-spacing: 0; width: 100%; font-size: .84rem; }
+.draft-dialog th, .draft-dialog td { padding: 7px 8px; border-bottom: 1px solid var(--jb-line); text-align: center; min-width: 65px; }
+.draft-dialog th { background: var(--jb-subtle); }
+.draft-dialog thead th { position: sticky; top: 0; z-index: 1; }
+#option-grid th:first-child { position: sticky; left: 0; white-space: nowrap; }
+#option-grid thead th:first-child { z-index: 2; }
+#option-grid td { min-width: 176px; text-align: left; vertical-align: top; }
+#option-grid .diff-row th { background: var(--brand-wash); color: var(--brand-ink); }
+@media (max-width: 650px) {
+  .draft-counts { grid-template-columns: 1fr 1fr; }
+  .draft-dialog, .lesson-dialog { padding-inline: 14px; }
+  .draft-bar { padding: 8px 10px; }
+  .draft-bar .selection-output { justify-content: flex-start; }
+  #draft-hint:not(:empty) { flex-basis: 100%; }
+}
+@media print { .draft-bar, .lock-mark, .draft-dialog { display: none !important; } }

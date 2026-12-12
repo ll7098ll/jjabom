@@ -51,17 +51,47 @@
 .conflict-state summary { cursor: pointer; color: #66364a; }
 .dated-impact.dated-conflict { color: #8b2440; background: #fff1f3; }
 #print-table { display: none; }
-.hours-preview h2, .timetable-export h2 { font-size: 1.25rem; }
-.timetable-export { width:min(780px,94vw); max-height:91dvh; padding:20px; border:1px solid var(--jb-line); border-radius:12px; }
-.timetable-export::backdrop { background:var(--jb-overlay,rgb(35 35 42 / .42)); }
-.timetable-export form { float:right; }
-.timetable-export fieldset { display:flex; flex-wrap:wrap; gap:6px 14px; padding:8px 10px; border:1px solid var(--jb-line); margin:0 0 12px; }
-.timetable-export :is(.ae-preview-head,.ae-download) select { max-width:min(45vw,310px); padding:5px; }
-.timetable-export .ae-download { margin-top:12px; display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-.timetable-export .ae-download button { border:1px solid var(--jb-line); border-radius:7px; padding:7px 11px; background:white; }
-.timetable-export .ae-download .primary-btn { background:var(--brand-ink); border-color:var(--brand-ink); color:white; }
-.timetable-export .ae-download button:disabled { opacity:.55; }
-:is(.tts-dialog, .visit-dialog, .lesson-dialog, .hours-preview) {
+.timetable-export { width: min(900px,95vw); max-width: none; max-height: 93dvh; overflow: auto; padding: 22px 24px; }
+.timetable-export::backdrop { background: var(--jb-overlay,rgb(35 35 42 / .42)); }
+.timetable-export form { float: right; }
+.timetable-export h2 { margin: 0; font-size: 1.25rem; letter-spacing: -.035em; }
+.timetable-export [hidden] { display: none !important; }
+.timetable-export #timetable-export-period { margin: 5px 0 16px; font-size: .88rem; color: var(--jb-muted); }
+.timetable-export .ae-filters { gap: 10px; grid-template-columns: repeat(auto-fit, minmax(135px,1fr)); margin-bottom: 12px; }
+.timetable-export .ae-filters > label { display: grid; gap: 5px; font-size: .85rem; font-weight: 650; }
+.timetable-export :is(select,input[type=date]) { font: inherit; font-weight: 500; color: inherit; min-height: 35px; min-width: 0; border: 1px solid var(--jb-line); background: white; padding: 6px; border-radius: 6px; }
+.timetable-export .ae-filters :is(select,input) { width: 100%; }
+.timetable-export fieldset { display: flex; flex-wrap: wrap; gap: 7px 16px; padding: 9px 12px 12px; border: 1px solid var(--jb-line); border-radius: 7px; margin: 0 0 8px; font-size: .87rem; }
+.timetable-export legend { color: var(--jb-muted); font-size: .82rem; }
+.timetable-export fieldset label, .timetable-export .ae-preview-head label { display: flex; align-items: center; gap: 5px; }
+.timetable-export input[type=checkbox] { margin: 0; accent-color: var(--brand-ink); }
+.timetable-export fieldset label:has(:disabled) { color: var(--jb-muted); }
+.timetable-export .export-hint { margin: 5px 0 10px; font-size: .83rem; color: var(--jb-muted); line-height: 1.5; }
+.timetable-export .ae-additional { margin: 8px 0 12px; padding: 0; border: 0; font-size: .87rem; }
+.timetable-export summary { cursor: pointer; font-weight: 650; color: var(--brand-ink); }
+.timetable-export #export-list { max-height: 9rem; overflow: auto; margin: 8px 0 12px; padding: 2px; }
+.timetable-export .ae-preview-head label { max-width: 100%; white-space: nowrap; font-size: .85rem; }
+.timetable-export .ae-proof { font-variant-numeric: tabular-nums; }
+.timetable-export .ae-proof td { vertical-align: middle; padding: 5px 3px; }
+.timetable-export .ae-download, .timetable-export .export-tools { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; font-size: .85rem; }
+.timetable-export .ae-download { position: sticky; bottom: -1px; z-index: 1; padding: 12px 0 3px; background: white; border-top: 1px solid var(--jb-line); }
+.timetable-export .ae-preview { margin-bottom: 10px; }
+.timetable-export .ae-proof { max-height: clamp(130px,calc(93dvh - 475px),320px); }
+.timetable-export :is(.ae-download,.export-tools) button { margin: 0; border: 1px solid var(--jb-line); border-radius: 6px; padding: 8px 10px; background: white; color: var(--jb-ink); font-weight: 600; }
+.timetable-export .export-tools button { padding: 5px 8px; font-size: .81rem; }
+.timetable-export .ae-download .primary-btn { background: var(--brand-ink); border-color: var(--brand-ink); color: white; }
+.timetable-export button:disabled { opacity: .5; cursor: default; }
+.timetable-export button:hover:not(:disabled) { border-color: var(--brand-ink); }
+.timetable-export .error { font-size: .88rem; color: #9d1840; margin-bottom: 0; }
+.timetable-export .error:empty { display: none; }
+@media (max-width:620px) {
+  .timetable-export { padding: 15px; }
+  .timetable-export .ae-filters { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .timetable-export .ae-filters label:first-child { grid-column: 1 / -1; }
+  .timetable-export .ae-download { position: static; }
+  .timetable-export .ae-download > label { width: 100%; }
+}
+:is(.tts-dialog, .visit-dialog, .lesson-dialog, .timetable-export) {
   border: 1px solid var(--jb-line);
   border-radius: 12px;
   background: var(--jb-paper);
@@ -73,12 +103,6 @@
 .visit-dialog .ve-head h2, .tts-dialog .tts-heading h2 { font-size: 1.27rem; line-height: 1.35; }
 .visit-dialog .ve-actions .ve-primary:hover:not(:disabled),
 .tts-dialog .tts-primary:hover:not(:disabled) { background: var(--brand-hover); }
-.hours-preview { max-height: calc(100dvh - 32px); overflow: auto; }
-.hours-preview h2 { padding-right: 28px; }
-.hours-preview table { font-variant-numeric: tabular-nums; }
-.hours-preview thead { background: var(--jb-subtle); }
-.hours-preview thead th { color: var(--jb-ink); }
-.hours-preview summary { cursor: pointer; color: var(--brand-ink); font-weight: 650; }
 .lesson-dialog dd { overflow-wrap: anywhere; text-align: end; }
 .lesson-dialog .detail-edit:hover { background: var(--brand-line); }
 @media (max-width: 760px) {
@@ -89,7 +113,6 @@
 }
 @media (max-width: 480px) {
   .tts-heading, .visit-dialog .ve-head { padding: 13px 15px; }
-  .hours-preview { width: calc(100% - 24px); padding: 16px; }
   .generator-intro { flex-direction: column; align-items: flex-start; gap: 10px; }
   .generator-intro #school-term { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
   .generation-flow { grid-template-columns: 1fr; }
@@ -105,13 +128,10 @@
   .board, #table-wrap { overflow: visible; }
   .print-ready > :not(#print-table) { display: none !important; }
   .print-ready #print-table { display: block; color: #151419; font-size: 9pt; }
-  #print-table table { border-collapse: collapse; width: 100%; table-layout: fixed; }
-  #print-table th, #print-table td { border: .2mm solid #b8b8b8; padding: 1.4mm; overflow-wrap: anywhere; }
-  #print-table td { vertical-align: top; }
-  #print-table .print-caption { text-align: left; padding: 1.2mm 0 2mm; border: 0; font-size: 14pt; }
-  #print-table .print-brand { display: block; width: 17mm; height: auto; margin-bottom: 2mm; }
-  #print-table thead tr:last-child { background: var(--brand-wash); color: var(--jb-ink); }
-  #print-table small { display: block; font-size: 9pt; font-weight: 400; margin-top: 1mm; }
+  dialog::backdrop { display: none; }
+  #print-table .print-section + .print-section { break-before: page; }
+  #print-table :is(h3,p) { break-after: avoid; }
+  #print-table :is(th,td) { padding: 1.2mm .8mm; }
   #print-table thead { display: table-header-group; }
   #print-table tr { break-inside: avoid; }
   .timetable thead { display: table-header-group; }

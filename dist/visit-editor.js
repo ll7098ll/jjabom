@@ -16,15 +16,17 @@
     const draft = structuredClone(model);
     const initialDate = api.shiftDate(date, 0) || api.today();
     const originals = new Map((draft.visits || []).map(visit => [visit.id, visit]));
+    const inheritedSubject = visit => visit?.rotationId &&
+      draft.rotations?.find(group => group.id === visit.rotationId)?.academicSubjectId || '';
 
     function fromVisit(v) {
       return { id: v.id, teacherId: v.teacherId, newName: '', role: v.role, title: v.title, classId: v.classId,
-        roomId: v.roomId || '', academicSubjectId: v.academicSubjectId || '', mode: v.start === v.end ? 'once' : 'weekly', start: v.start, end: v.end,
+        roomId: v.roomId || '', academicSubjectId: v.academicSubjectId ?? inheritedSubject(v), mode: v.start === v.end ? 'once' : 'weekly', start: v.start, end: v.end,
         day: Math.floor(v.slot / 8), period: v.slot % 8 };
     }
     function blank() {
       return { id: newId(), teacherId: draft.teachers[0]?.id || '', newName: '', role: roles[0], title: '',
-        classId: draft.classes[0]?.id || '', roomId: '', mode: 'once', start: initialDate, end: initialDate,
+        classId: draft.classes[0]?.id || '', roomId: '', academicSubjectId: '', mode: 'once', start: initialDate, end: initialDate,
         day: weekday(initialDate) < 5 ? weekday(initialDate) : 0, period: 0 };
     }
 
@@ -146,8 +148,12 @@
         const visit = { id: f.id, teacherId, role: f.role, title: f.title.trim(), classId: f.classId,
           start: f.start, end, slot: day * 8 + f.period };
         if (f.roomId) visit.roomId = f.roomId;
-        if (f.academicSubjectId) visit.academicSubjectId = f.academicSubjectId;
-        if (originals.get(f.id)?.rotationId) visit.rotationId = originals.get(f.id).rotationId;
+        const original = originals.get(f.id);
+        if (original?.rotationId) visit.rotationId = original.rotationId;
+        // An omitted subject inherits the rotation. An explicit empty value clears just this session.
+        if ((original && Object.hasOwn(original, 'academicSubjectId')) || f.academicSubjectId !== inheritedSubject(original)) {
+          visit.academicSubjectId = f.academicSubjectId;
+        }
         if (!api.firstDate(visit)) { issue(f, 'day', '선택한 기간에 수업 요일이 없습니다. 날짜 범위나 요일을 바꿔 주세요.'); return; }
         visits.push(visit);
       }

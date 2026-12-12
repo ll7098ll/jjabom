@@ -139,6 +139,7 @@
       save.disabled = !candidate || (!changed && !clearing);
       preview.hidden = !candidate;
       if (candidate) showPreview(ctx,candidate,preview);
+      AcademicImpact.inDisclosure(ctx,preview,candidate);
       ctx.onPeriodDraftChange();
     }
     function pick(date) {
@@ -165,8 +166,7 @@
         if (!candidate || save.disabled) return;
         plan.events = candidate.events;
       }
-      destroy();
-      onFinish(apply);
+      if (onFinish(apply)!==false) destroy();
     }
     function onKey(event) {
       if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault();finish(false);}

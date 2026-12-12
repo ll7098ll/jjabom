@@ -24,7 +24,6 @@
   const dayIndex = date => { const [y, m, d] = dateParts(date); return new Date(y, m - 1, d).getDay(); };
   const localIso = date => `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
   const monthLabel = month => `${month.slice(0, 4)}년 ${Number(month.slice(5))}월`;
-  const signed = value => value > 0 ? `+${value}` : String(value);
   const option = (value, title, selection) => `<option value="${esc(value)}"${String(value) === String(selection) ? ' selected' : ''}>${esc(title)}</option>`;
   const categories = {
     general: { name: '일반 일정', type: 'note' },
@@ -65,9 +64,6 @@
     return event.scope === 'school' ? '전체 학년' : targetGrades(event).join('·') + '학년';
   }
 
-  function teacherName(ctx, id) {
-    return (ctx.plan.teachers || []).find(t => t.id === id)?.name || id;
-  }
 
   function kindLabel(kind) { return kinds[kind] || '일정'; }
 
@@ -287,14 +283,21 @@
         }
       }
       const host=calendar.querySelector('#period-editor');
+      const beforeEdit={...ctx.plan};
       const editorCtx={...ctx,onPeriodDraftChange:paintDraft,openYearEnd(settings){
         editor.destroy();
         render(ctx,'yearEnd',previousMode,settings);
       }};
       function finish(applied) {
         mode=previousMode;
-        if(applied) {ctx.onChange(); ctx.notify(editingRanges?'연간 시작일과 종료일을 반영했습니다.':yearEndEditor?'학년말 일정을 반영했습니다.':periodNames[editKind]+' 날짜를 반영했습니다.');}
-        else render(ctx);
+        if(applied) {
+          if (!ctx.onChange({onSaveFailure(){
+            Object.assign(ctx.plan,beforeEdit);
+            if (!Object.hasOwn(beforeEdit,'yearRanges')) delete ctx.plan.yearRanges;
+          }})) return false;
+          ctx.notify(editingRanges?'연간 시작일과 종료일을 반영했습니다.':yearEndEditor?'학년말 일정을 반영했습니다.':periodNames[editKind]+' 날짜를 반영했습니다.');
+        } else render(ctx);
+        ctx.refreshWhenIdle();
         const focusSelector=editingRanges && !options.fromCard ? '#annual-ranges' :
           `.ac-period-link[data-period-kind="${editingRanges ? options.stage : editKind}"]`;
         document.querySelector(focusSelector)?.focus({preventScroll:true});
@@ -329,8 +332,8 @@
         if(wasYear)ctx.setMonth(selected.slice(0,7));else render(ctx);
         document.querySelector(`.ac-calendar [data-date="${selected}"]`)?.focus({preventScroll:true});
       } else if(button.hasAttribute('data-adjustment-period'))AcademicAdjustmentEditor.open(ctx,{date:selected});
-      else if(button.hasAttribute('data-add'))openEditor(ctx,indexed);
-      else if(button.dataset.preset)openEditor(ctx,indexed,null,button.dataset.preset);
+      else if(button.hasAttribute('data-add'))openEditor(ctx);
+      else if(button.dataset.preset)openEditor(ctx,null,button.dataset.preset);
       else if(button.dataset.edit) {
         const event=ctx.plan.events.find(ev=>ev.id===button.dataset.edit);
         const season=event && AcademicPeriods.breakKind(event);
@@ -340,7 +343,7 @@
           const stage=rangeStage(event);
           render(ctx,'ranges',mode,{stage,fromCard:true});
         } else if(event?.yearEndRole) render(ctx,'yearEnd',mode,{target:event.yearEndRole==='winter'?'winter':'reopening'});
-        else if(event) openEditor(ctx,indexed,event);
+        else if(event) openEditor(ctx,event);
       }
     });
     calendar.addEventListener('keydown',e=>{
@@ -375,7 +378,7 @@
         ranges[field+'Start']=intervals[0]?.start || '';
         ranges[field+'End']=intervals.map(event=>event.end || event.start).sort().at(-1) || '';
       }
-      return AcademicYearRanges.propose(next,ranges);
+      return AcademicYearRanges.propose(next,ranges,plan);
     }
     if (kind && kind === oldKind) {
       return AcademicPeriods.propose(plan, kind, {...draft, id:original.id});
@@ -396,61 +399,7 @@
     return {plan:draft ? {...next, events:[...next.events, draft]} : next};
   }
 
-  function impactRows(ctx, indexed, original, draft, next) {
-    const plan = ctx.plan;
-    const affected = [original, draft].filter(Boolean);
-    const adjustsRange = plan.yearRanges && affected.some(event => AcademicPeriods.breakKind(event));
-    const dates = [...indexed.keys()].filter(date => adjustsRange || affected.some(e => e.start <= date && date <= (e.end || e.start)));
-    const classSpecific = affected.some(event => event.scope === 'class');
-    const projected = (ctx.timetableForTerm(1) || ctx.timetableForTerm(2)) && (plan.schoolClasses || []).length;
-    const rows = projected || classSpecific ? ctx.E.validationRows(plan) : plan.grades;
-    const forecasts = projected || classSpecific ? [ctx.getProjector(plan), ctx.getProjector(next)] : null;
-    const classIds = new Set((plan.schoolClasses || []).map(cls => cls.id));
-    return rows.filter(cls => affected.some(event => ctx.E.appliesTo(event, cls))).map(cls => {
-      const diffs = new Map(), teachers = new Map();
-      const names = new Map(ctx.subjectsForGrade(cls.grade).map(s => [s.id, s.name]));
-      const examples = [];
-      let schoolDays = 0, revisedPeriods = 0, beforeHours = 0, afterHours = 0;
-      function describe(lesson) {
-        if (!lesson) return '수업 없음';
-        const subject = names.get(lesson.subjectId) || lesson.subjectId || '미배정';
-        return lesson.teacherId ? subject + ' (' + teacherName(ctx, lesson.teacherId) + ')' : subject;
-      }
-      function add(day, direction) {
-        if (day.open) schoolDays += direction;
-        for (const lesson of day.lessons) {
-          const key = lesson.subjectId || '';
-          diffs.set(key, (diffs.get(key) || 0) + direction);
-          if (lesson.teacherId) teachers.set(lesson.teacherId, (teachers.get(lesson.teacherId) || 0) + direction);
-        }
-      }
-      for (const date of dates) {
-        const linked = forecasts && classIds.has(cls.id);
-        const before = linked ? forecasts[0].resolveDay(cls, date) : ctx.E.resolveDay(plan, cls.id, date);
-        const after = linked ? forecasts[1].resolveDay(cls, date) : ctx.E.resolveDay(next, cls.id, date);
-        beforeHours += before.lessons.length;
-        afterHours += after.lessons.length;
-        add(before, -1); add(after, 1);
-        for (let i = 0; i < Math.max(before.lessons.length, after.lessons.length); i++) {
-          const old = before.lessons[i], current = after.lessons[i];
-          if (old && current && old.subjectId === current.subjectId && old.teacherId === current.teacherId) continue;
-          revisedPeriods++;
-          if (examples.length < 8) examples.push(`${dateLabel(date)} ${i + 1}교시 · ${describe(old)} → ${describe(current)}`);
-        }
-      }
-      const changed = [];
-      if (schoolDays) changed.push(`수업일 ${signed(schoolDays)}일`);
-      for (const [id, count] of diffs) {
-        if (count) changed.push(`${id ? (names.get(id) || id) : '미배정'} ${signed(count)}차시`);
-      }
-      for (const [id, count] of teachers) {
-        if (count) changed.push(`${teacherName(ctx, id)} 담당 ${signed(count)}차시`);
-      }
-      return { cls, changed, revisedPeriods, examples, beforeHours, afterHours };
-    }).filter(row => classSpecific || !classIds.has(row.cls.id) || row.changed.length || row.revisedPeriods);
-  }
-
-  function openEditor(ctx, indexed, original, preset = 'general') {
+  function openEditor(ctx, original, preset = 'general') {
     const { start: min, end: max } = ctx.E.bounds(ctx.year);
     const draftId = original?.id || (globalThis.crypto?.randomUUID?.() ?? ('event-' + Date.now() + '-' + Math.random().toString(36).slice(2, 9)));
     const startDate = original?.start || selected;
@@ -612,7 +561,7 @@
       const inputIssue = deleting ? ctx.E.validateRemoval(ctx.plan, original.id) : validation(draft);
       const result = inputIssue ? {error:inputIssue} : proposeEvent(ctx.plan, original, draft);
       candidate = result.plan;
-      const issue = result.error || AcademicYearEnd.validate(candidate);
+      const issue = result.error || AcademicYearEnd.validate(candidate,ctx.plan);
       const previewHost = area('[data-preview]');
       const submit = form.querySelector('[type=submit]');
       submit.disabled = Boolean(issue);
@@ -620,9 +569,7 @@
         previewHost.innerHTML = `<p class="ac-warning">${esc(issue)}</p>`;
         return issue;
       }
-      const rows = impactRows(ctx, indexed, original, draft, candidate);
-      const hours = [original?.type, draft?.type].some(type=>['closed','open','length'].includes(type));
-      previewHost.innerHTML = `<ul>${rows.map(({cls,changed,revisedPeriods,examples,beforeHours,afterHours}) => `<li><strong>${esc(cls.name)}</strong><div>${hours ? `<b>운영 시수 ${beforeHours} → ${afterHours}차시</b><br>` : ''}${changed.length ? changed.map(esc).join(' · ') : '수업일수와 과목별 총시수 변화 없음'}${revisedPeriods ? `<details class="ac-revisions"><summary>변경 교시 ${revisedPeriods}개</summary>${examples.map(line => `<small>${esc(line)}</small>`).join('')}${revisedPeriods > examples.length ? `<small>외 ${revisedPeriods - examples.length}개 교시</small>` : ''}</details>` : ''}</div></li>`).join('')}</ul>`;
+      AcademicImpact.render(ctx,previewHost,candidate);
       if (candidate.secondTerm !== ctx.plan.secondTerm) {
         const boundary = document.createElement('p');
         boundary.textContent = '2학기 시작일 '+dateLabel(ctx.plan.secondTerm)+' → '+dateLabel(candidate.secondTerm);
@@ -631,12 +578,8 @@
       return null;
     }
     function dismiss() { clearTimeout(timer); dialog.close(); }
-    const storageKey = ctx.storageKey;
-    function closeOnExternalUpdate(e) { if (e.key === storageKey) dismiss(); }
-    window.addEventListener('storage', closeOnExternalUpdate);
     dialog.addEventListener('close', () => {
       clearTimeout(timer);
-      window.removeEventListener('storage', closeOnExternalUpdate);
       dialog.remove();
       if (trigger?.isConnected) trigger.focus({ preventScroll: true });
       else document.querySelector('.ac-calendar [data-date="'+selected+'"]')?.focus({preventScroll:true});
@@ -699,6 +642,7 @@
     });
     form.addEventListener('submit', e => {
       e.preventDefault(); clearTimeout(timer);
+      if (!ctx.canSave()) return;
       if (preview()) return;
       const draft = deleting ? null : read();
       if (draft && !draft.title) {

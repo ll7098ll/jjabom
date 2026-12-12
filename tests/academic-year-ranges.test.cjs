@@ -124,3 +124,69 @@ test('방학 한쪽 경계만 정한 날과 학기 사이 휴업 기간을 구�
   assert.equal(day(next,'2027-08-24').open,true);
   assert.equal(day(next,'2027-12-27').open,true);
 });
+
+test('여름방학과 특정 반의 대체 행사는 입력 순서와 관계없이 충돌하고 원본을 보존한다', () => {
+  const source=fresh();
+  source.schoolClasses=[{id:'c',grade:4,name:'4학년 1반'}];
+  const trip={id:'trip',title:'체험학습',type:'replace',scope:'class',target:'c',start:'2027-07-23',
+    fromPeriod:1,toPeriod:1,subjectId:'creative'};
+  const summer=ranges(source);
+  const vacation=saved(source,summer);
+  assert.match(E.validateEvent(vacation,trip),/2027-07-23.*4학년 1반.*휴업일/);
+  assert.equal(E.validateEvent(source,trip),null);
+  source.events.push(trip);
+  const before=structuredClone(source);
+  assert.match(R.propose(source,summer).error,/2027-07-23.*4학년 1반.*체험학습.*여름방학/);
+  assert.deepEqual(source,before);
+  assert.equal(E.resolveDay(source,'c',trip.start).lessons[0].subjectId,'creative');
+});
+
+test('학년별 조정 기간은 방학 중 적용되지 않으며 무관한 날짜의 안내 일정도 저장할 수 있다', () => {
+  const source=fresh(), summer={...ranges(source),term1End:'2027-07-21'};
+  const adjustment={id:'short',title:'단축기',type:'length',category:'adjustmentPeriod',
+    scope:'grades',target:[4],gradePeriods:{4:[4,4,4,4,4]},start:'2027-07-19',end:'2027-07-23'};
+  const vacation=saved(source,summer);
+  assert.equal(E.validateEvent(vacation,adjustment),null);
+  const adjusted={...vacation,events:[...vacation.events,adjustment]};
+  assert.equal(day(adjusted,'2027-07-20',4).lessons.length,4);
+  assert.equal(day(adjusted,'2027-07-22',4).lessons.length,0);
+  assert.equal(Y.validate(adjusted),null);
+  const note={id:'note',title:'안내',scope:'school',type:'note',start:'2027-04-15'};
+  assert.equal(Y.validate({...adjusted,events:[...adjusted.events,note]},adjusted),null);
+  assert.equal(R.propose({...source,events:[adjustment]},summer).error,undefined);
+  const explicit={id:'day',title:'행사 감축',scope:'grade',target:4,type:'length',start:'2027-07-23',periods:4};
+  assert.match(R.propose({...source,events:[explicit]},summer).error,/행사 감축.*여름방학/);
+});
+
+test('저장돼 있던 방학 충돌은 별도로 진단하되 무관한 달력 편집을 막지 않고 새 충돌은 거부한다', () => {
+  const source=fresh();
+  const plan=saved(source,{...ranges(source),term2Start:'2027-08-18'});
+  const old={id:'old',title:'기존 등교',scope:'grade',target:4,type:'open',start:'2027-07-23'};
+  plan.events.push(old);
+  assert.match(Y.validate(plan),/기존 등교/);
+  const note={id:'info',title:'안내',scope:'school',type:'note',start:'2027-04-15'};
+  assert.equal(Y.validate({...plan,events:[...plan.events,note]},plan),null);
+  assert.equal(R.propose(plan,{...R.read(plan),winterStart:'2027-12-27'}).error,undefined);
+  const added={...old,id:'new',title:'추가 등교',start:'2027-07-26'};
+  assert.match(Y.validate({...plan,events:[...plan.events,added]},plan),/추가 등교/);
+  const trip={...old,id:'trip',title:'체험학습',type:'replace',start:'2027-08-17',end:'2027-08-18',
+    fromPeriod:1,toPeriod:1,subjectId:'creative'};
+  plan.events.push(trip);
+  const extended=R.propose(plan,{...R.read(plan),summerEnd:'2027-08-18',term2Start:'2027-08-19'});
+  assert.match(extended.error,/2027-08-18.*체험학습/);
+});
+
+test('방학 단축으로 서로 다른 조정 교시가 동시에 적용되면 첫 수업일과 학년을 표시한다', () => {
+  const source=fresh();
+  const plan=saved(source,{...ranges(source),term1End:'2027-07-21'});
+  const short={id:'four',title:'4교시 운영',type:'length',category:'adjustmentPeriod',
+    scope:'grades',target:[4],gradePeriods:{4:[4,4,4,4,4]},start:'2027-07-19',end:'2027-07-23'};
+  const other={...short,id:'three',title:'3교시 운영',gradePeriods:{4:[3,3,3,3,3]},start:'2027-07-22'};
+  plan.events.push(short);
+  assert.equal(E.validateEvent(plan,other),null);
+  plan.events.push(other);
+  assert.equal(R.validate(plan),null);
+  const draft={...R.read(plan),term1End:'2027-07-22',summerStart:'2027-07-23'};
+  assert.match(R.propose(plan,draft).error,/2027-07-22.*4학년.*4교시 운영.*3교시 운영/);
+  assert.equal(day(plan,'2027-07-22',4).open,false);
+});

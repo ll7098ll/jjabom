@@ -79,7 +79,7 @@
         headers, headers.map(() => 12), rows)];
     }
     const basic = basicAllocation(view);
-    const actual = AcademicSchoolReport.build({...view, school}).tables.find(item => item.title === '주별 운영 시수');
+    const actual = AcademicSchoolReport.tables({...view, school}).weeklyPeriods;
     return [basic, actual];
   }
 

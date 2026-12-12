@@ -148,7 +148,7 @@
     AcademicReport.render({...ctx,host:host.querySelector('[data-class-subjects]')});
   }
 
-  const api={render,overview,tables,periodSubjects,resourceTable,impactTable,withoutClassEvents,dayDifference};
+  const api={render,overview,tables,periodSubjects,resourceTable,impactTable,withoutClassEvents,dayDifference,classContext};
   globalThis.AcademicClassReport=api;
   if(typeof module!=='undefined' && module.exports) module.exports=api;
 })();

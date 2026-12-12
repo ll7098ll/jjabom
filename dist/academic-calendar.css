@@ -159,11 +159,7 @@
 .ac-assignment-list strong { font-size:.78rem; }
 .ac-preview { padding:12px 14px; border-radius:8px; background:var(--jb-subtle); }
 .ac-preview h3 { color:var(--brand-ink); font-size:.86rem; margin-bottom:5px; }
-.ac-preview p,.ac-preview ul,.ac-warning { margin:0; font-size:.8rem; line-height:1.55; }
-.ac-preview ul { list-style:none; padding:0; max-height:135px; overflow:auto; }
-.ac-preview li { display:grid; grid-template-columns:minmax(55px,.33fr) 1fr; gap:6px; padding:3px 0; }
-.ac-revisions { margin-top:3px; }.ac-revisions summary { cursor:pointer; color:var(--brand-ink); font-size:.76rem; }
-.ac-revisions small { display:block; color:var(--jb-muted); font-size:.74rem; padding-top:3px; overflow-wrap:anywhere; }
+.ac-preview p,.ac-warning { margin:0; font-size:.8rem; line-height:1.55; }
 .ac-warning { color:#994a37; }.ac-inspect .ac-warning { margin-bottom:12px; }
 .ac-dialog-footer { border-top:1px solid var(--ac-border); }.ac-dialog-footer>span { flex:1; }
 .ac-delete { border:0; background:transparent; color:#a04055; padding:6px 0; font-size:.8rem!important; }

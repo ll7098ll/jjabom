@@ -22,6 +22,93 @@ function visit(override = {}) {
     title: '합주', start: '2026-12-02', end: '2026-12-31', slot: 0, ...override };
 }
 
+test('기간 수업이 휴업·단축으로 한 번도 열리지 않을 때만 운영 교시를 다시 선택한다', () => {
+  const academic = require('../dist/academic-engine.js');
+  const m = model(), date = '2026-03-09', plan = academic.createYear(2026);
+  m.integration = {year:2026,term:1};
+  m.classes.forEach(cls => {cls.grade = 4;});
+  m.visits = [visit({start:date,end:date,slot:2})];
+  plan.events = [{id:'short',scope:'class',target:'a',type:'length',periods:2,start:date,title:'단축'}];
+  let involved;
+  assert.match(dates.validate(m, [], plan, ids => {involved=ids;}), /실제 수업이 0차시/);
+  assert.deepEqual(involved,['v1']);
+  m.visits[0].slot = 1;
+  assert.equal(dates.validate(m, [], plan),null);
+  plan.events[0].type = 'closed';
+  assert.match(dates.validate(m, [], plan), /실제 수업이 0차시/);
+  m.visits[0].end = '2026-03-16';
+  assert.equal(dates.validate(m, [], plan),null);
+});
+
+test('순환 수업 한 건만 미지정으로 바꿔 저장하고 다시 열어도 다른 차시의 교과 상속은 보존된다', t => {
+  const academic = require('../dist/academic-engine.js');
+  const integrated = require('../dist/integrated-schedule.js');
+  require('../dist/visit-editor.js');
+  const m = model(), plan = academic.createYear(2026);
+  m.integration = {year:2026,term:1};
+  m.classes.forEach(cls => {cls.grade = 4;});
+  m.rotations = [{id:'rotation',academicSubjectId:'music',teacherId:'t',targets:[{classId:'a',hours:2}]}];
+  m.visits = ['2026-03-09','2026-03-16'].map((date,i) => visit({id:'v'+i,rotationId:'rotation',start:date,end:date}));
+  m.visits[0].academicSubjectId = 'music';
+  const listeners = {}, editor = {querySelector:()=>null}, feedback = {replaceChildren(){}};
+  const dialog = {setAttribute(){},showModal(){},close(){},
+    querySelector:selector => selector === '.ve-editor' ? editor : selector === '.ve-feedback' ? feedback : {},
+    addEventListener(name,fn){listeners[name] = fn;}};
+  const before = {document:globalThis.document,EditorGuard:globalThis.EditorGuard,AcademicCurriculum:globalThis.AcademicCurriculum};
+  t.after(()=>Object.assign(globalThis,before));
+  globalThis.AcademicCurriculum = require('../dist/curriculum.js');
+  globalThis.document = {createElement:()=>dialog,body:{append(){}}};
+  globalThis.EditorGuard = {attach(){}};
+  let saved;
+  const open = current => VisitEditor.open(current,[],result=>{saved = result;},{schoolPlan:plan});
+  const save = () => listeners.click({target:{closest:()=>({dataset:{visitAction:'save'}})}});
+  open(m);
+  assert.match(editor.innerHTML,/value="music" selected/);
+  listeners.input({target:{dataset:{visitField:'academicSubjectId'},value:'',removeAttribute(){}}});
+  save();
+  assert.ok(saved,feedback.textContent);
+  open(JSON.parse(JSON.stringify(saved)));
+  assert.match(editor.innerHTML,/value="" selected>미지정/);
+  save();
+  assert.equal(saved.visits[0].academicSubjectId,'');
+  assert.equal(Object.hasOwn(saved.visits[1],'academicSubjectId'),false);
+  const projector = integrated.createProjector({plan,model:saved,result:{lessons:[]}});
+  assert.deepEqual(saved.visits.map(v=>projector.resolveDay(saved.classes[0],v.start).lessons[0].subjectId),[null,'music']);
+  const legacy = structuredClone(m);
+  delete legacy.visits[0].academicSubjectId;
+  open(legacy);
+  assert.match(editor.innerHTML,/value="music" selected/);
+  listeners.input({target:{dataset:{visitField:'academicSubjectId'},value:'',removeAttribute(){}}});
+  save();
+  assert.equal(saved.visits[0].academicSubjectId,'');
+});
+
+test('학교 백업을 복원해도 순환 수업의 명시적 교과 미지정과 기존 계획 상속을 보존한다', t => {
+  require('../dist/academic-engine.js');
+  require('../dist/academic-grades.js');
+  require('../dist/academic-holidays.js');
+  const workspace = require('../dist/school-workspace.js');
+  const integrated = require('../dist/integrated-schedule.js');
+  const previous = Object.getOwnPropertyDescriptor(globalThis,'localStorage'), storage = new Map();
+  globalThis.localStorage = {getItem:key=>storage.get(key) ?? null,setItem:(key,value)=>storage.set(key,String(value)),
+    removeItem:key=>storage.delete(key)};
+  t.after(()=>{if (previous) Object.defineProperty(globalThis,'localStorage',previous); else delete globalThis.localStorage;});
+  workspace.saveProfile({...workspace.defaultProfile(2026),schoolName:'통합초등학교',classes:[{id:'a',name:'4학년 1반',grade:4}],
+    teachers:[{id:'t',name:'김교사'}],rooms:[{id:'r',name:'음악실'}]});
+  const draft = workspace.syncModel(2026,null,1);
+  draft.rotations = [{id:'rotation',academicSubjectId:'music',teacherId:'t',targets:[{classId:'a',hours:2}]}];
+  draft.visits = ['2026-03-09','2026-03-16'].map((date,i)=>visit({id:'v'+i,rotationId:'rotation',start:date,end:date}));
+  draft.visits[0].academicSubjectId = '';
+  const snapshot = {model:draft,result:{ok:true,lessons:[]}};
+  workspace.saveTimetable(2026,{...snapshot,confirmed:snapshot},1);
+  const data = JSON.parse(JSON.stringify(workspace.backup(2026)));
+  storage.clear();
+  workspace.restore(data);
+  const restored = workspace.loadTimetable(2026,1).confirmed;
+  const projector = integrated.createProjector({plan:workspace.readPlan(2026),...restored});
+  assert.deepEqual(restored.model.visits.map(v=>projector.resolveDay(restored.model.classes[0],v.start).lessons[0].subjectId),[null,'music']);
+});
+
 test('날짜 계산은 윤일·연도 경계를 보존하고, 지정한 주에 실제 있는 수업만 요일·교시순으로 반환한다', () => {
   assert.equal(dates.mondayOf('2027-01-02'), '2026-12-28');
   assert.equal(dates.shiftDate('2024-02-28', 1), '2024-02-29');

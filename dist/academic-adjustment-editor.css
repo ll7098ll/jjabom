@@ -5,6 +5,7 @@
   overflow:auto;
 }
 .academic .adj-form { display:grid; gap:15px; }
+.academic .adj-form [hidden] { display:none!important; }
 .adj-form h3 { margin:0 0 4px; font-size:.96rem; }
 .adj-form .hint { margin:3px 0 9px; }
 .adj-dates { display:grid; grid-template-columns:minmax(0,1.1fr) repeat(2,minmax(0,1fr)); gap:8px; }

@@ -21,18 +21,22 @@
     }
   }
 
-  async function zip(data, format) {
+  async function zipReports(reports, format) {
     const files = [];
-    for (const [index,table] of data.tables.entries()) {
-      const title = filename(table.title);
-      const blob = create({title,tables:[table]},format);
-      const prefix = String(index+1).padStart(String(data.tables.length).length, '0');
+    for (const [index,report] of reports.entries()) {
+      const title = filename(report.title);
+      const blob = create(report,format);
+      const prefix = String(index+1).padStart(String(reports.length).length, '0');
       files.push([prefix+' '+title+'.'+format,new Uint8Array(await blob.arrayBuffer())]);
     }
     return TimetableZip.create(files,'application/zip');
   }
 
-  const api = {filename,create,download,zip};
+  function zip(data, format) {
+    return zipReports(data.tables.map(table=>({title:table.title,tables:[table]})),format);
+  }
+
+  const api = {filename,create,download,zip,zipReports};
   globalThis.DocumentFiles = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

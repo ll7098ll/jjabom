@@ -2,6 +2,17 @@
   'use strict';
   const F = AcademicPlanForms;
 
+  function guard(host,changed,button) {
+    const dirty = () => !host.hidden && changed();
+    const discard = () => !dirty() || window.confirm('입력한 학교 자료를 저장하지 않았습니다. 입력을 버리고 이동할까요?');
+    button.onclick = () => {
+      if (!discard()) return;
+      host.hidden=true;
+      host.replaceChildren();
+    };
+    return {dirty,discard};
+  }
+
   function weekly(host,view,grade,term,onSaved) {
     const row = view.plan.grades.find(entry=>entry.grade===grade);
     const {start,end} = view.E.bounds(view.year);
@@ -10,13 +21,16 @@
     const dayNames = ['월','화','수','목','금'];
     const esc = view.escape;
     host.hidden = false;
-    host.innerHTML = '<p class="note-line">적용일 이후의 기본 교과를 지정합니다. 학사일정의 단축수업과 교과 대체는 해당 날짜에 반영됩니다.</p>'+
+    host.innerHTML = '<p class="note-line">학년 공통 교과를 바꾸면 학사일정에 적용한 전담 수업이 달라질 수 있습니다. 저장 전 아래에서 해당 학급과 날짜를 확인하세요.</p>'+
       '<div class="ae-filters"><label>적용 시작일<input type="date" data-template-start min="'+start+'" max="'+end+'"></label></div>'+
       '<div class="table-scroll" data-template-grid></div><p class="error" role="alert" data-detail-error></p>'+
+      '<p class="hint" data-effective-dates></p><div data-template-impact aria-live="polite"></div>'+
       '<button type="button" class="primary-btn" data-save-weekly>학교 자료에 저장</button> '+
       '<button type="button" class="outline-btn" data-close-weekly>입력 닫기</button>';
     const date = host.querySelector('[data-template-start]');
     const grid = host.querySelector('[data-template-grid]');
+    const effect = host.querySelector('[data-template-impact]');
+    const effective = host.querySelector('[data-effective-dates]');
     const error = host.querySelector('[data-detail-error]');
     date.value = term===2 ? view.plan.secondTerm : start;
     const validDate = () => view.E.isDate(date.value) && date.value>=start && date.value<=end;
@@ -37,14 +51,24 @@
       grid.innerHTML = '<table class="data-table"><thead><tr><th>교시</th>'+
         dayNames.map(day=>'<th>'+esc(day)+'</th>').join('')+'</tr></thead><tbody>'+rows.join('')+'</tbody></table>';
     }
-    date.onchange = render;
-    host.querySelector('[data-close-weekly]').onclick = () => {host.hidden=true; host.replaceChildren();};
-    host.querySelector('[data-save-weekly]').onclick = () => {
-      if (!validDate()) {
-        error.textContent = '학년도에 속하는 적용 시작일을 선택하세요.';
-        return;
-      }
-      const before = row.versions;
+    const slots = () => [...grid.querySelectorAll('select')].map(input=>input.value);
+    let savedSlots, startDate;
+    function loadWeek() {
+      render();
+      savedSlots = JSON.stringify(slots());
+      startDate = date.value;
+      effect.replaceChildren();
+      error.textContent='';
+      const later = row.versions.map(v=>v.from).filter(from=>from>startDate).sort()[0];
+      effective.textContent=validDate() ? '적용 기간 '+startDate+' ~ '+(later ? AcademicPeriods.offset(later,-1) : end)+
+        (later ? ' · 이후에 등록된 배정은 유지됩니다.' : '') : '';
+    }
+    const watch = guard(host,()=>JSON.stringify(slots())!==savedSlots,host.querySelector('[data-close-weekly]'));
+    date.onchange = () => {
+      if (watch.discard()) loadWeek();
+      else date.value=startDate;
+    };
+    function proposedVersions() {
       const current = view.E.effectiveVersion(row,date.value)?.week || view.E.makeWeek(grade);
       const week = current.map(day=>[...day]);
       for (const slot of grid.querySelectorAll('select')) {
@@ -54,20 +78,34 @@
         else if (period<week[day].length) week[day][period]=null;
       }
       for (const day of week) for (let i=0;i<day.length;i++) day[i] ??= null;
-      row.versions = [...before.filter(version=>version.from!==date.value),{from:date.value,week}]
+      return [...row.versions.filter(version=>version.from!==date.value),{from:date.value,week}]
         .sort((a,b)=>a.from.localeCompare(b.from));
+    }
+    grid.onchange = () => {
+      if (!watch.dirty()) {effect.replaceChildren();return;}
+      const versions=proposedVersions();
+      const grades=view.plan.grades.map(gradeRow=>gradeRow===row ? {...row,versions} : gradeRow);
+      AcademicImpact.render(view,effect,{...view.plan,grades});
+    };
+    host.querySelector('[data-save-weekly]').onclick = () => {
+      if (!validDate() || date.value!==startDate) {
+        error.textContent = '학년도에 속하는 적용 시작일을 선택하세요.';
+        return;
+      }
+      const before = row.versions;
+      row.versions = proposedVersions();
       if (!view.onChange({onSaveFailure:()=>{row.versions=before;}})) {
         error.textContent='학교 자료를 저장하지 못했습니다. 다시 저장해 주세요.';
         return;
       }
-      view.school = AcademicSchoolReport.summary(view.plan);
       host.hidden=true;
       host.replaceChildren();
       onSaved();
       view.notify('학년 공통 교과 배정을 저장했습니다.');
     };
-    render();
+    loadWeek();
     date.focus();
+    return watch;
   }
 
   function open(host,view,type,gradeContext,onSaved,grade,term) {
@@ -133,6 +171,11 @@
     const error = host.querySelector('[data-detail-error]');
     const inputs = [...host.querySelectorAll('input,select')];
     const value = name => inputs.find(el=>el.name===name).value.trim();
+    const initialRows = JSON.stringify(rows);
+    const fieldsValue = () => JSON.stringify(inputs.map(el=>el.value));
+    let lastApplied = fieldsValue();
+    const watch = guard(host,()=>fieldsValue()!==lastApplied || JSON.stringify(rows)!==initialRows,
+      host.querySelector('[data-close-detail]'));
     function render() {
       list.innerHTML = rows.map((row,i) => '<li>'+esc(names[type](row))+
         ' <button type="button" class="outline-btn" data-remove-detail="'+i+'" aria-label="'+esc(names[type](row))+' 삭제">삭제</button></li>').join('');
@@ -181,6 +224,7 @@
         const next = new Map(rows.map(row=>[key(row),row]));
         for (const row of readRows()) next.set(key(row),row);
         rows = [...next.values()];
+        lastApplied=fieldsValue();
         render();
       } catch (failure) { error.textContent = failure.message; }
     };
@@ -190,9 +234,11 @@
       rows.splice(Number(button.dataset.removeDetail),1);
       render();
     };
-    function close() {host.hidden = true; host.replaceChildren();}
-    host.querySelector('[data-close-detail]').onclick = close;
     host.querySelector('[data-save-detail]').onclick = () => {
+      if (fieldsValue()!==lastApplied) {
+        error.textContent='입력한 내용을 먼저 ‘목록에 적용’해 주세요.';
+        return;
+      }
       const previous = view.plan.documentDetails;
       view.plan.documentDetails = {...previous,[type]:rows};
       if (!view.save()) {
@@ -200,12 +246,14 @@
         error.textContent = '학교 자료를 저장하지 못했습니다. 다시 저장해 주세요.';
         return;
       }
-      close();
+      host.hidden = true;
+      host.replaceChildren();
       onSaved();
       view.notify('학교 교육계획서 자료를 저장했습니다.');
     };
     render();
     inputs[0]?.focus();
+    return watch;
   }
 
   globalThis.AcademicPlanFormEditor = {open};

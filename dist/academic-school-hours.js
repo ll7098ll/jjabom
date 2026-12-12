@@ -71,8 +71,12 @@
       <label class="gh-picker" hidden><span>적용 주</span><select name="week"></select></label>
       <p class="hint gh-intro"></p><div class="table-scroll"><table class="gh-table"><thead></thead><tbody></tbody></table></div>
       <div class="gh-tools"><p class="hint">주간 기본 합계는 휴업·행사 반영 전의 월~금 교시 합입니다. 실제 운영 시수는 아래 미리보기에서 확인하세요. 빈칸은 기존 편성을 따릅니다. 0교시인 수업일도 수업일수 1일로 계산합니다.</p><button type="button" class="outline-btn" data-reset></button></div>
-      <section class="gh-preview"><h3>운영 시수 미리보기</h3><p class="hint gh-period"></p><div class="gh-impact" aria-live="polite"></div></section>
-      <p class="error gh-error" role="alert"></p><div class="button-row"><button type="button" class="outline-btn" data-hwpx>한글 파일 받기</button><button type="button" class="outline-btn" data-cancel>취소</button><button type="submit" class="primary-btn">변경사항 저장</button></div>
+      <section class="gh-preview"><h3>운영 시수 미리보기</h3><p class="hint gh-period"></p><div class="gh-impact" aria-live="polite"></div>
+        <div data-hours-impact aria-live="polite"></div></section>
+      <p class="error gh-error" role="alert"></p><div class="button-row">
+      <button type="button" class="outline-btn" data-hwpx>한글 파일 받기</button>
+      <button type="button" class="outline-btn" data-xlsx>엑셀 파일 받기</button>
+      <button type="button" class="outline-btn" data-cancel>취소</button><button type="submit" class="primary-btn">변경사항 저장</button></div>
     </form>`);
     const form = body.querySelector('form'), picker = form.elements.week;
     const find = selector => form.querySelector(selector);
@@ -99,6 +103,12 @@
         }
         return `<div><span>${g}학년</span><strong>${prev === next ? '' : prev + ' → '}${next}</strong><small>차시</small></div>`;
       }).join('');
+      const impact=find('[data-hours-impact]');
+      if (JSON.stringify(draft)===initialHours) impact.replaceChildren();
+      else {
+        impact.innerHTML='<h4>저장할 전체 변경의 영향</h4><div></div>';
+        AcademicImpact.render(ctx,impact.querySelector('div'),nextPlan);
+      }
     }
 
     function render() {
@@ -130,6 +140,7 @@
       preview();
     }
 
+    const initialHours=JSON.stringify(draft);
     let timer;
     function redraw() {
       clearTimeout(timer);
@@ -179,39 +190,38 @@
     function checkedPlan() {
       if(!form.reportValidity()) return;
       clearTimeout(timer);
-      const next = proposed();
-      const dates = ctx.E.datesBetween(bounds.start,bounds.end);
-      for (const cls of ctx.E.validationRows(ctx.plan)) {
-        for (const iso of dates) {
-          const newIssues = ctx.E.resolveDay(next,cls.id,iso).conflicts;
-          if (!newIssues.length) continue;
-          const oldIssues = ctx.E.resolveDay(ctx.plan,cls.id,iso).conflicts;
-          const conflict = newIssues.find(issue => !oldIssues.includes(issue));
-          if (conflict) {
-            find('.gh-error').textContent = `${iso} · ${cls.name} · ${conflict}`;
-            preview();
-            return;
-          }
-        }
+      const conflict = ctx.E.validateHoursChange(ctx.plan,draft);
+      if (conflict) {
+        find('.gh-error').textContent = conflict;
+        preview();
+        return;
       }
-      return next;
+      return proposed();
     }
-    find('[data-hwpx]').onclick=()=>{
+    function download(format) {
       const plan=checkedPlan();
       if(!plan) return;
       const week=currentWeek();
+      const label=format==='xlsx' ? '엑셀' : '한글';
       try {
         const tables=AcademicExportTables.weekly({...ctx,plan,school:AcademicSchoolReport.summary(plan)},week);
-        AcademicExports.downloadTables(ctx.year+'학년도 학년별 주간 시수'+(week?' '+week:''),tables);
-        ctx.notify('현재 입력한 주간 시수를 한글 파일로 내보냈습니다.');
-      } catch {find('.gh-error').textContent='주간 시수 한글 파일을 만들지 못했습니다.';}
-    };
+        AcademicExports.downloadTables(ctx.year+'학년도 학년별 주간 시수'+(week?' '+week:''),
+          AcademicExports.withPlanStatus(tables,plan),format);
+        ctx.notify('현재 입력한 주간 시수를 '+label+' 파일로 내보냈습니다.');
+      } catch {find('.gh-error').textContent='주간 시수 '+label+' 파일을 만들지 못했습니다.';}
+    }
+    find('[data-hwpx]').onclick=()=>download('hwpx');
+    find('[data-xlsx]').onclick=()=>download('xlsx');
     form.onsubmit = event => {
       event.preventDefault();
       if(!checkedPlan()) return;
+      const previous = ctx.plan.gradeHours;
       ctx.plan.gradeHours = draft;
+      if (!ctx.onChange({onSaveFailure(){ctx.plan.gradeHours=previous;}})) {
+        find('.gh-error').textContent='주간 수업시간을 저장하지 못했습니다. 입력한 값은 이 창에 남아 있습니다.';
+        return;
+      }
       ctx.close();
-      ctx.onChange();
       ctx.notify('학년별 주간 수업시간을 저장했습니다.');
     };
     form.closest('dialog')?.addEventListener('close',() => clearTimeout(timer),{once:true});

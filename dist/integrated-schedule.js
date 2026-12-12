@@ -97,6 +97,26 @@
     day.impacts.push({date: day.date, classId: day.classId, period: lesson.period, code, reason, lesson, timetableConflict});
   }
 
+  function noteWeekdayChange(day, data, profile) {
+    const original = (data.byClass.get(day.classId) || [])
+      .filter(row => Math.floor(row.slot / 8) === day.weekday)
+      .map(row => specialist(row, 'weekly', data, profile));
+    const applied = day.lessons.filter(lesson => lesson.kind === 'weekly');
+    const matches = a => b => a.period === b.period && a.weeklySubjectId === b.weeklySubjectId &&
+      a.teacherId === b.teacherId && a.roomId === b.roomId;
+    const reason = '월화수목금토일'[day.templateWeekday] + '요일 시간표 적용';
+    // A blocked replacement already has an impact. Avoid reporting the same
+    // lesson twice when both weekdays normally share the same assignment.
+    const blocked = day.impacts.map(change => change.lesson).filter(lesson => lesson.kind === 'weekly');
+    for (const lesson of original) {
+      if (!applied.some(matches(lesson)) && !blocked.some(matches(lesson)))
+        impact(day, lesson, 'weekday-removed', reason + ' · 기존 수업 제외');
+    }
+    for (const lesson of applied) {
+      if (!original.some(matches(lesson))) impact(day, lesson, 'weekday-added', reason + ' · 수업 추가');
+    }
+  }
+
   // Reservations belong to the civil date. A Friday following the Monday
   // template must still honor Friday staff availability and room bookings.
   function dailyResources(data, days) {
@@ -223,7 +243,6 @@
         if (cell.kind !== 'academic' || (!cell.teacherId && !cell.roomId)) continue;
         reserveAcademic(day, cell);
       }
-      day.impacts.sort((a, b) => a.period - b.period);
     }
   }
 
@@ -295,6 +314,11 @@
           a.period - b.period || a.classId.localeCompare(b.classId) ||
           String(a.visitId || a.requirementId).localeCompare(String(b.visitId || b.requirementId)));
         placeSpecialists(days, candidates, data);
+        for (const day of days.values()) {
+          if (day.open && day.weekday !== day.templateWeekday && day.events.some(event => event.type === 'weekday'))
+            noteWeekdayChange(day, data, profiles.get(rows.get(day.classId).grade));
+          day.impacts.sort((a, b) => a.period - b.period);
+        }
       }
       daysByDate.set(date, days);
       return days;
@@ -320,20 +344,28 @@
       }
       return {days, annual, terms, months};
     }
-    function firstSpecialistConflict(start, end) {
+    function* scanConflicts(start, end, inspectDay) {
       for (const date of E.datesBetween(start, end)) {
         const cached = daysByDate.has(date);
         const days = forDate(date);
         if (!cached) daysByDate.delete(date);
+        inspectDay?.(date,days);
         for (const day of days.values()) {
-          const clash = day.impacts.find(({code, lesson, timetableConflict}) =>
-            (lesson.requirementId || lesson.visitId || timetableConflict) && (code === 'resource' || code === 'overlap'));
-          if (clash) return {...clash, className: day.className};
+          for (const clash of day.impacts) {
+            const {code, lesson, timetableConflict} = clash;
+            if ((lesson.requirementId || lesson.visitId || timetableConflict) && (code === 'resource' || code === 'overlap'))
+              yield {...clash, className:day.className};
+          }
         }
       }
-      return null;
     }
-    return {resolveDay, summarize, firstSpecialistConflict};
+    function firstSpecialistConflict(start, end) {
+      return scanConflicts(start,end).next().value || null;
+    }
+    function specialistConflicts(start,end,inspectDay) {
+      return [...scanConflicts(start,end,inspectDay)];
+    }
+    return {resolveDay, summarize, firstSpecialistConflict, specialistConflicts};
   }
 
   const api = {createProjector, resolveDay: options => createProjector(options).resolveDay(options.cls, options.date),

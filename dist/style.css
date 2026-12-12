@@ -156,9 +156,8 @@ button.metric:hover { border-color: var(--brand-ink); }
 @media (max-width: 450px) { .breadcrumb { gap: 5px; } }
 @media (max-width: 620px) {
   .topbar { height: auto; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding-block: 7px 9px; }
-  .breadcrumb { grid-area: 1 / 1 / 2 / 3; padding-right: 55px; }
+  .breadcrumb { grid-area: 1 / 1 / 2 / 3; }
   .output-actions { display: contents; }
-  #print { grid-area: 1 / 2; justify-self: end; }
   #download-timetables { grid-area: 2 / 1 / 3 / 3; }
   .output-actions .download-btn { justify-content: center; min-height: 36px; }
   .output-actions button { gap: 4px; padding-inline: 6px; font-size: .82rem; }
@@ -182,11 +181,5 @@ button.metric:hover { border-color: var(--brand-ink); }
 .school-term button:disabled { opacity:.55; cursor:default; }
 .dated-impact { margin:.5rem 0; padding:.5rem .8rem; color:#765320; background:#fff5dc; border-radius:6px; font-size:.88rem; }
 @media print { .school-term { display:none; } }
-.hours-preview { border:0; border-radius:16px; padding:24px; max-height:80vh; width:min(650px,90vw); color:var(--jb-ink); }
-.hours-preview::backdrop { background:var(--jb-overlay, rgb(35 35 42 / .42)); }
-.hours-preview form { float:right; }
-.hours-preview h2 { margin-top:0; }
-.hours-preview table { border-collapse:collapse; width:100%; margin:12px 0; }
-.hours-preview th,.hours-preview td { text-align:left; padding:6px; border-bottom:1px solid var(--jb-line); }
 #preview-hours { background:white; color:var(--brand-ink); }
 #release-timetable { background:white; color:var(--jb-muted); }

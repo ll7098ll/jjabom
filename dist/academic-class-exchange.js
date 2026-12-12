@@ -60,7 +60,7 @@
       '<form class="exchange-form"><div class="context-fields"><label>적용 학기<select name="term"><option value="1">1학기</option><option value="2">2학기</option></select></label>'+
       '<label>변경 방법<select name="mode"><option value="swap">두 교시 교환</option><option value="reset">이 학기 교환 모두 되돌리기</option></select></label></div>'+
       '<p class="hint" data-range></p><div class="context-fields" data-slots><label>첫 번째 교시<select name="first"></select></label>'+
-      '<label>두 번째 교시<select name="second"></select></label></div><div data-preview aria-live="polite"></div>'+
+      '<label>두 번째 교시<select name="second"></select></label></div><div data-preview aria-live="polite"></div><div data-exchange-impact></div>'+
       '<div class="button-row"><button class="outline-btn" type="button" data-close>닫기</button><button class="primary-btn" type="submit">이 학급에 적용</button></div></form>');
     const form=body.querySelector('form'), term=()=>Number(form.elements.term.value);
     const first=form.elements.first,second=form.elements.second;
@@ -98,6 +98,7 @@
         '<h3>적용 미리보기</h3>'+(next.changes.length ? '<div class="table-scroll"><table class="data-table"><thead><tr><th>적용 시작일</th><th>요일·교시</th><th>현재 수업</th><th>변경 후 수업</th></tr></thead><tbody>'+
           next.changes.map(row=>'<tr><td>'+row.from+'</td><td>'+h(slotName(row))+'</td><td>'+h(lessonName(row.previous))+'</td><td>'+h(lessonName(row.revised))+'</td></tr>').join('')+'</tbody></table></div>' :
           '<p>이 학기에 저장된 교환을 해제합니다. 현재 교시별 과목은 같습니다.</p>');
+      AcademicImpact.render(view,body.querySelector('[data-exchange-impact]'),next.plan);
     }
     form.onchange=e=>{if (e.target===form.elements.term) refreshSlots();preview();};
     form.onsubmit=e=>{

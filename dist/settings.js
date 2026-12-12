@@ -6,13 +6,19 @@
     teachers: { title: '교사·담당 수업', singular: '교사', description: '교사별 담당 학급과 과목, 주당 시수, 수업 불가 시간을 관리하세요.' },
     classes: { title: '학급 관리', singular: '학급', description: '학년별로 학급을 등록하고, 개별 학급의 이름과 수업 불가 시간을 정하세요.' },
     rooms: { title: '특별실 관리', singular: '특별실', description: '특별실별 수업 장소, 매주 고정 사용 일정과 사용 불가 시간을 정하세요.' },
-    conditions: { title: '배정 조건', description: '하루 교시 수와 수업 분산, 학년·과목별 배정 시간을 정하세요.' }
+    conditions: { title: '배정 조건', description: '정규 주간표를 생성할 때 필수 조건을 지키고 희망 조건은 가능한 만큼 반영합니다.' }
   };
   const colors = [
     ['mint', '민트'], ['blue', '파랑'], ['purple', '보라'],
     ['amber', '노랑'], ['rose', '분홍'], ['teal', '청록']
   ];
   const days = ['월', '화', '수', '목', '금'];
+  const panels = {basic:'기본·시간 조건',teachers:'교사별 조건',school:'과목·전교 희망'};
+  const schoolPreferences = [
+    ['sameGrade','같은 학년 연속 배정','교사 한 명이 같은 학년의 여러 반을 이어서 가르치도록 배정합니다.'],
+    ['reduceMoves','교사 이동 최소화','특별실이나 학급 교실을 옮기는 횟수를 줄입니다.'],
+    ['balanceEdges','첫 교시·마지막 교시 균형','첫 교시와 마지막 교시 수업이 특정 교사에게 몰리지 않도록 합니다.']
+  ];
   const grades = [1, 2, 3, 4, 5, 6];
   const gradeOptions = grade => grades.map(n => `<option value="${n}" ${n === grade ? 'selected' : ''}>${n}학년</option>`).join('');
   const autoGradeLabel = item => {
@@ -38,6 +44,45 @@
   const newId = () => globalThis.crypto?.randomUUID?.() ?? ('item-' + Date.now().toString(36) + Math.random().toString(36).slice(2));
   let activeDialog;
 
+  // Omit cleared fields, including their empty containers, from older timetable records.
+  function putPreference(target, keys, value) {
+    const [key,...rest] = keys;
+    if (rest.length) {
+      const child = {...(Object.hasOwn(target,key) ? target[key] : {})};
+      putPreference(child,rest,value);
+      value = Object.keys(child).length ? child : null;
+    }
+    if (!value || (Array.isArray(value) && !value.length)) delete target[key];
+    else Object.defineProperty(target,key,{value,writable:true,configurable:true,enumerable:true});
+  }
+
+  function applyLockChanges(before, result) {
+    if (!before.lockedLessons?.length) return true;
+    const original = new Map(before.requirements.map(row => [row.id,row]));
+    const current = new Map(result.requirements.map(row => [row.id,row]));
+    const removed = [], kept = [];
+    for (const lock of before.lockedLessons) {
+      const from = original.get(lock.requirementId), to = current.get(lock.requirementId);
+      if (!from || !to || to.hours < from.hours || Boolean(to.consecutive) !== Boolean(from.consecutive) ||
+          ['classId','subjectId','teacherId'].some(key => from[key] !== to[key]) || lock.slot%8 >= result.periods) {
+        removed.push(lock);
+      } else kept.push(lock);
+    }
+    if (!removed.length) return true;
+    const labels = removed.slice(0,5).map(({requirementId,slot}) => {
+      const row = original.get(requirementId);
+      return [days[Math.floor(slot/8)]+'요일 '+(slot%8+1)+'교시',before.classes.find(c => c.id === row?.classId)?.name,
+        before.subjects.find(s => s.id === row?.subjectId)?.name,before.teachers.find(t => t.id === row?.teacherId)?.name]
+        .filter(Boolean).join(' · ');
+    });
+    if (removed.length > labels.length) labels.push('외 '+(removed.length-labels.length)+'차시');
+    if (!window.confirm('수업 배정이나 교시 수가 바뀌어 다음 '+removed.length+'차시의 고정이 해제됩니다.\n\n'+
+        labels.join('\n')+'\n\n고정을 해제하고 설정을 저장할까요?')) return false;
+    if (kept.length) result.lockedLessons = kept;
+    else delete result.lockedLessons;
+    return true;
+  }
+
   function open(section, model, onSave, focusId, context = {}) {
     if (!Object.hasOwn(sections, section)) throw new Error('알 수 없는 설정 화면입니다.');
     if (activeDialog?.open) activeDialog.close();
@@ -50,6 +95,8 @@
     const items = draft[section] ?? [];
     let selectedId = items.some(item => item.id === focusId) ? focusId : items[0]?.id;
     let openRuleId = focusId ?? null;
+    let panel = 'basic';
+    let teacherId = draft.teachers[0]?.id;
     let confirmDelete = false;
     let allocationTarget = '';
     let allocationSlot = '';
@@ -288,12 +335,50 @@
         <table class="tts-slots" aria-label="${title} 선택"><thead><tr><th scope="col">교시</th>${heading}</tr></thead><tbody>${rows}</tbody></table></section>`;
     }
 
+    function bookingsForClass(item) {
+      return draft.rooms.flatMap(room => (room.bookings || []).filter(row => row.classId === item.id)
+        .map(booking => ({room, booking})));
+    }
+
+    function bookingChoices(item) {
+      const bookings = bookingsForClass(item);
+      if (!bookings.length) return '';
+      const others = draft.classes.filter(cls => cls !== item).map(cls => ({id:'class:' + cls.id, name:'학급 변경 · ' + cls.name}));
+      return `<p>이 학급의 고정 예약 ${bookings.length}건을 어떻게 처리할까요?</p>` +
+        bookings.map(({room, booking}, i) => `<label class="tts-field">
+          <span>${escape(room.name)} · ${escape(booking.label)} · ${days[Math.floor(booking.slot / 8)]}요일 ${booking.slot % 8 + 1}교시</span>
+          <select data-booking-action="${i}" required><option value="">처리 방법 선택</option>
+            <option value="remove">예약 삭제</option>${options(others)}<option value="whole">장소 전체 사용으로 전환</option>
+          </select></label>`).join('');
+    }
+
+    function settleBookings(item) {
+      const bookings = bookingsForClass(item);
+      for (const [i, row] of bookings.entries()) {
+        const select = body.querySelector(`[data-booking-action="${i}"]`);
+        row.action = select?.value;
+        row.target = draft.classes.find(cls => cls !== item && 'class:' + cls.id === row.action);
+        if (!row.target && row.action !== 'remove' && row.action !== 'whole') {
+          feedback.textContent = '학급을 삭제하기 전에 고정 예약의 처리 방법을 선택해 주세요.';
+          select?.focus();
+          return false;
+        }
+      }
+      for (const {room, booking, action, target} of bookings) {
+        if (action === 'remove') room.bookings = room.bookings.filter(row => row !== booking);
+        else if (action === 'whole') delete booking.classId;
+        else booking.classId = target.id;
+      }
+      return true;
+    }
+
     function itemDetail(item) {
       if (!item) return `<div class="tts-detail tts-detail-empty"><span class="tts-empty-icon">${icon(sectionIcons[section])}</span><p>등록된 ${meta.singular}${section === 'subjects' ? '이' : section === 'teachers' ? '가' : '이'} 없습니다.</p><button class="tts-btn" data-do="add" type="button">${meta.singular} 추가</button></div>`;
       return `<div class="tts-detail"><div class="tts-detail-head"><h3>${meta.singular} 정보</h3><button type="button" class="tts-delete" data-do="delete">${icon('trash')}삭제</button></div>
         ${confirmDelete ? `<div class="tts-confirm"><p><strong>${escape(item.name)}</strong> ${section === 'rooms'
           ? `특별실을 삭제할까요? 연결된 수업 ${related(item).length + relatedVisits(item).length}건은 장소 미지정으로 바뀝니다.${item.bookings?.length ? ` 이 특별실의 고정 사용 ${item.bookings.length}건도 삭제됩니다.` : ''}${item.allocations?.length ? ` 빈 시간 배정 ${item.allocations.length}건도 삭제됩니다.` : ''}`
           : `항목과 연결된 수업 배정 ${related(item).length}건${relatedVisits(item).length ? ` 및 기간 수업 ${relatedVisits(item).length}건` : ''}${section === 'subjects' ? ` 및 시간 조건 ${draft.timeRules.filter(rule => rule.subjectId === item.id).length}건` : ''}${section === 'classes' ? ` 및 특별실 빈 시간 배정 ${draft.rooms.reduce((sum, room) => sum + (room.allocations || []).filter(row => row.classId === item.id).length, 0)}건` : ''}을 삭제할까요?`}</p>
+          ${section === 'classes' ? bookingChoices(item) : ''}
           <button type="button" class="tts-btn" data-do="keep">취소</button><button type="button" class="tts-btn tts-danger" data-do="confirm-delete">삭제하기</button></div>` : ''}
         <label class="tts-field"><span>${meta.singular} 이름</span><input data-name type="text" value="${escape(item.name)}" required></label>
         ${section === 'subjects' ? subjectMapping(item) : ''}
@@ -381,14 +466,92 @@
         ${draft.subjects.length ? '' : '<p class="tts-help">시간 조건에 사용할 과목을 먼저 등록해 주세요.</p>'}
         <button type="button" class="tts-inline-add" data-do="rule-add" ${draft.subjects.length ? '' : 'disabled'}>${icon('plus')}시간 조건 추가</button></section>`;
     }
-    function conditionSettings() {
-      return `<div class="tts-condition-body"><section class="tts-condition">${draft.integration ?
+    function teacherConditions() {
+      if (!draft.teachers.length) return '<p class="tts-empty">교사·담당 수업에서 교사를 먼저 등록하세요.</p>';
+      const configured = draft.preferences?.teachers || {};
+      const pref = Object.hasOwn(configured,teacherId) ? configured[teacherId] : {};
+      const list = draft.teachers.map(t => ({id:t.id,name:t.name+(Object.hasOwn(configured,t.id) ? ' · 설정됨' : '')}));
+      const hours = draft.requirements.filter(r => r.teacherId === teacherId).reduce((n,r) => n+r.hours,0);
+      function limit(key,label,blank = '제한 없음') {
+        const count = Math.min(8,Math.max(draft.periods,pref[key] || 0));
+        return `<label class="tts-field"><span>${label}</span><select data-pref-limit="${key}">
+          <option value="">${blank}</option>${Array.from({length:count},(_,i) =>
+            `<option value="${i+1}" ${pref[key] === i+1 ? 'selected' : ''} ${i>=draft.periods ? 'disabled' : ''}>${i+1}${key==='freePeriods' ? '교시' : '차시'}${i>=draft.periods ? ' (현재 범위 밖)' : ''}</option>`
+          ).join('')}</select></label>`;
+      }
+      function choices(key,title,labels) {
+        return `<fieldset class="tts-pref-options"><legend>${title}</legend><div>${labels.map((label,index) =>
+          `<label><input type="checkbox" data-pref-pick="${key}" value="${index}" ${pref[key]?.includes(index) ? 'checked' : ''}>${label}</label>`
+        ).join('')}</div></fieldset>`;
+      }
+      const outside = pref.periods?.filter(n => n>=draft.periods).map(n => (n+1)+'교시') || [];
+      return `<div class="tts-pref-person">
+          <label class="tts-field"><span>담당 교사 · 주 ${hours}차시</span><select data-pref-teacher>${options(list,teacherId)}</select></label>
+          <button type="button" class="tts-btn" data-do="reset-teacher">이 교사 초기화</button>
+        </div>
+        <section class="tts-pref-section">
+          <h3><span>필수</span> 하루 수업 한도</h3>
+          <p class="tts-help">제한을 설정하면 해당 교시 수를 넘길 수 없습니다. 연속 수업도 교시마다 한 차시로 셉니다.</p>
+          <div class="tts-pref-fields">${limit('maxDaily','하루 최대 수업 시수')}${limit('maxConsecutive','최대 연속 수업 시수')}</div>
+        </section>
+        <section class="tts-pref-section">
+          <h3><span>희망</span> 수업 시간과 공강</h3>
+          <p class="tts-help">여러 개를 고를 수 있습니다. 선택하지 않으면 모든 요일과 교시를 똑같이 고려합니다.</p>
+          ${choices('days','선호 요일',days.map(day=>day+'요일'))}
+          ${choices('periods','선호 교시',Array.from({length:draft.periods},(_,i)=>(i+1)+'교시'))}
+          ${outside.length ? `<p class="tts-help">현재 범위 밖인 ${outside.join('·')}의 선택도 보관됩니다.</p>` : ''}
+          <div class="tts-pref-fields">${limit('freePeriods','하루 희망 공강','지정 안 함')}</div>
+          <p class="tts-help">하루 ${draft.periods}교시 중 수업을 맡지 않는 교시를 공강으로 셉니다.</p>
+        </section>`;
+    }
+
+    function schoolConditions() {
+      const pref = draft.preferences || {};
+      return `<section class="tts-pref-section">
+          <div class="tts-pref-head"><h3><span>희망</span> 전교 공통</h3>
+            <button type="button" class="tts-btn" data-do="reset-school">전교 희망 초기화</button>
+          </div>
+          ${schoolPreferences.map(([key,label,help]) =>
+            `<label class="tts-pref-check"><input type="checkbox" data-pref-school="${key}" ${pref[key] ? 'checked' : ''}>
+              <span>${label}<small>${help}</small></span></label>`).join('')}
+        </section>
+        <section class="tts-pref-section">
+          <div class="tts-pref-head"><h3><span>희망</span> 과목별 시간대</h3>
+            ${draft.subjects.length ? '<button type="button" class="tts-btn" data-do="reset-subjects">과목 희망 초기화</button>' : ''}
+          </div>
+          ${draft.subjects.length ? `<div class="tts-pref-fields">${draft.subjects.map(subject => {
+            const value = pref.subjects?.[subject.id];
+            return `<label class="tts-field"><span>${escape(subject.name)}</span><select data-pref-subject="${escape(subject.id)}">
+              <option value="">선호 없음</option>
+              <option value="am" ${value === 'am' ? 'selected' : ''}>오전 (1~4교시)</option>
+              <option value="pm" ${value === 'pm' ? 'selected' : ''} ${draft.periods<5 ? 'disabled' : ''}>오후 (5교시부터)</option>
+            </select></label>`;
+          }).join('')}</div>` : '<p class="tts-help">과목·수업 배정에서 과목을 먼저 등록하세요.</p>'}
+        </section>`;
+    }
+
+    function basicConditions() {
+      return `<section class="tts-condition">${draft.integration ?
         `<div><h3>학년별 배정 가능 교시</h3><p>학교 기본정보의 월~금 교시 수를 적용합니다. 다른 교과가 이미 배정된 교시는 제외합니다. 정규 전담 편성은 1~8교시를 지원합니다.</p>
           ${Object.entries(draft.integration.grades).map(([g,data])=>`<p>${escape(g)}학년 · ${data.hours.map((n,i)=>days[i]+' '+escape(n)).join(' / ')}</p>`).join('')}</div>` :
         `<div><h3><label for="tts-periods">하루 교시 수</label></h3><p>월요일부터 금요일까지 같은 교시 수를 적용합니다.</p></div>
         <select id="tts-periods" data-periods>${Array.from({ length: 8 }, (_, i) => `<option value="${i + 1}" ${i + 1 === draft.periods ? 'selected' : ''}>${i + 1}교시</option>`).join('')}</select>`}</section>
         <section class="tts-condition"><div><h3><label for="tts-spread">같은 과목 수업 분산</label></h3><p id="tts-spread-desc">한 학급의 같은 과목을 하루에 최대 한 번 배정합니다. 2차시 연속 수업은 한 번으로 봅니다.</p></div>
-        <label class="tts-switch"><input id="tts-spread" data-spread type="checkbox" role="switch" aria-describedby="tts-spread-desc" ${draft.spreadDays ? 'checked' : ''}><span aria-hidden="true"></span></label></section>${ruleSection()}</div>`;
+        <label class="tts-switch"><input id="tts-spread" data-spread type="checkbox" role="switch" aria-describedby="tts-spread-desc" ${draft.spreadDays ? 'checked' : ''}><span aria-hidden="true"></span></label></section>${ruleSection()}`;
+    }
+    function conditionSettings() {
+      return `<div class="tts-condition-body">
+        <div class="tts-condition-nav" role="group" aria-label="배정 조건 종류">
+          ${Object.entries(panels).map(([key,label]) => `<button type="button" data-do="panel" data-panel="${key}" aria-pressed="${panel===key}">${label}</button>`).join('')}
+        </div>
+        ${panel==='teachers' ? teacherConditions() : panel==='school' ? schoolConditions() : basicConditions()}
+      </div>`;
+    }
+    function showConditions(next, selector) {
+      panel = next;
+      render();
+      if (!selector) body.scrollTop = 0;
+      body.querySelector(selector || `[data-panel="${panel}"]`)?.focus({preventScroll:true});
     }
 
     function gradeCountPanel() {
@@ -463,6 +626,7 @@
           const missingTime = !rule.slots.length;
           const invalidHours = rule.mode === 'minimum' && (!Number.isSafeInteger(rule.hours) || rule.hours < 1);
           if (missingTime || invalidHours) {
+            panel = 'basic';
             openRuleId = rule.id;
             render();
             feedback.textContent = `${ruleTitle(rule)} 조건에 ${missingTime ? '배정할 시간을 한 칸 이상 선택해 주세요.' : '학급당 주 최소 시수를 1 이상의 정수로 입력해 주세요.'}`;
@@ -534,8 +698,16 @@
         const toAdd = globalThis.TimetableEngine.classesToAdd(draft.classes, counts);
         if (toAdd.length) result.classes = draft.classes.concat(toAdd.map(cls => ({ ...cls, id: newId() })));
       }
+      if (!applyLockChanges(model,result)) return;
       const error = globalThis.TimetableEngine?.validate?.(result);
       if (error) {
+        if (section === 'conditions') {
+          const teacher = draft.teachers.find(t => error.startsWith(t.name+' 선생님의 하루 최대'));
+          if (teacher) {
+            teacherId = teacher.id;
+            showConditions('teachers');
+          }
+        }
         feedback.textContent = error;
         return;
       }
@@ -655,6 +827,26 @@
         if (openRule) ruleElement(openRuleId).querySelector('.tts-rule-grid').innerHTML = ruleSlots(openRule);
       } else if (input.matches('[data-spread]')) {
         draft.spreadDays = input.checked;
+      } else if (input.matches('[data-pref-teacher]')) {
+        teacherId = input.value;
+        showConditions('teachers','[data-pref-teacher]');
+      } else if (input.matches('[data-pref-limit], [data-pref-pick]')) {
+        const key = input.dataset.prefLimit || input.dataset.prefPick;
+        let value = Number(input.value);
+        if (input.dataset.prefPick) {
+          const set = new Set(draft.preferences?.teachers?.[teacherId]?.[key] || []);
+          if (input.checked) set.add(value);
+          else set.delete(value);
+          value = [...set].sort((a,b)=>a-b);
+        }
+        putPreference(draft,['preferences','teachers',teacherId,key],value);
+        const teacher = draft.teachers.find(t => t.id === teacherId);
+        body.querySelector('[data-pref-teacher]').selectedOptions[0].textContent = teacher.name+
+          (Object.hasOwn(draft.preferences?.teachers || {},teacherId) ? ' · 설정됨' : '');
+      } else if (input.matches('[data-pref-school]')) {
+        putPreference(draft,['preferences',input.dataset.prefSchool],input.checked);
+      } else if (input.matches('[data-pref-subject]')) {
+        putPreference(draft,['preferences','subjects',input.dataset.prefSubject],input.value);
       }
       if (section === 'rooms' && input.matches('[data-name], [data-room-kind], [data-room-capacity], [data-booking-field]')) {
         refreshAllocations(item);
@@ -676,6 +868,19 @@
         case 'close': requestClose(); break;
         case 'save': save(); break;
         case 'edit-other-term': save(true); break;
+        case 'panel': showConditions(button.dataset.panel); break;
+        case 'reset-teacher':
+          putPreference(draft,['preferences','teachers',teacherId],null);
+          showConditions('teachers','[data-pref-teacher]');
+          break;
+        case 'reset-subjects':
+          putPreference(draft,['preferences','subjects'],null);
+          showConditions('school','[data-do="reset-subjects"]');
+          break;
+        case 'reset-school':
+          for (const [key] of schoolPreferences) putPreference(draft,['preferences',key],null);
+          showConditions('school','[data-do="reset-school"]');
+          break;
         case 'select': select(button.dataset.id); focusListItem(); break;
         case 'add': {
           const base = '새 ' + meta.singular;
@@ -695,6 +900,7 @@
           body.querySelector(confirmDelete ? '[data-do="keep"]' : '[data-do="delete"]')?.focus();
           break;
         case 'confirm-delete': {
+          if (section === 'classes' && !settleBookings(item)) break;
           if (section === 'rooms') {
             for (const lesson of [...related(item), ...relatedVisits(item)]) assignRoom(lesson, '');
           } else {
@@ -715,13 +921,11 @@
             for (const v of draft.visits || []) if (v.rotationId && !groups.has(v.rotationId)) delete v.rotationId;
           }
           if (section === 'subjects') draft.timeRules = draft.timeRules.filter(rule => rule.subjectId !== item.id);
+          if (section === 'subjects' || section === 'teachers') putPreference(draft,['preferences',section,item.id],null);
           if (section === 'classes') {
             if (draft.classBlocked) delete draft.classBlocked[item.id];
             for (const room of draft.rooms) {
               if (room.allocations) room.allocations = room.allocations.filter(row => row.classId !== item.id);
-              for (const booking of room.bookings ?? []) {
-                if (booking.classId === item.id) delete booking.classId;
-              }
             }
           }
           const index = items.indexOf(item);

@@ -289,15 +289,37 @@
       }, '이 학년도에 연결', $('legacy'));
     } catch (e) { error(e.message, 'tools-error'); }
   };
+  function downloadJson(data, filename) {
+    const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' }));
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = filename + '.json';
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+  function downloadBackup(target, status, suffix = '') {
+    const name = '짜봄-' + target + '학년도';
+    try {
+      const data = W.backup(target);
+      downloadJson(data, name + suffix);
+      status.textContent = data.profile.schoolName + ' · ' + target + '학년도 백업 파일 다운로드를 시작했습니다.';
+    } catch (e) {
+      status.textContent = e.message + ' 복구용 원본은 백업 불러오기에 사용할 수 없습니다. ';
+      const raw = document.createElement('button');
+      raw.type = 'button';
+      raw.textContent = '복구용 원본 보관';
+      raw.onclick = () => {
+        try {
+          downloadJson({year:target, records:W.yearRecords(target)}, name + '-복구용-원본');
+        } catch (failure) { status.textContent = failure.message; }
+      };
+      status.append(raw);
+    }
+  }
   $('backup').onclick = () => {
     if (dirty && !save()) return;
-    try {
-      const url = URL.createObjectURL(new Blob([JSON.stringify(W.backup(year), null, 2)], { type: 'application/json' }));
-      const link = document.createElement('a'); link.href = url; link.download = '짜봄-' + year + '학년도.json';
-      link.click(); setTimeout(() => URL.revokeObjectURL(url), 1500);
-      $('tools-error').textContent = '';
-      $('tools-state').textContent = profile.schoolName + ' · ' + year + '학년도 백업 파일 다운로드를 시작했습니다.';
-    } catch (e) { error(e.message, 'tools-error'); }
+    $('tools-error').textContent = '';
+    downloadBackup(year, $('tools-state'));
   };
   function openRestoreFromHome() {
     if (location.hash !== '#restore') return;
@@ -314,7 +336,7 @@
       const file = $('backup-file').files[0];
       if (!file) return;
       const backup = JSON.parse(await file.text());
-      W.validateBackup(backup);
+      const preview = W.prepareRestore(backup);
       const target = backup.year, name = backup.profile.schoolName;
       const existing = W.read(target);
       const scope = document.createDocumentFragment();
@@ -331,14 +353,30 @@
       const terms = document.createElement('ul');
       backup.terms.forEach((term, i) => {
         const item = document.createElement('li');
-        item.textContent = (i + 1) + '학기 전담표 · ' + (term ? (term.confirmed ? '편성안과 적용본' : '편성안만 있음') : '저장된 편성안 없음');
+        const empty = preview.clearedTerms.includes(i + 1) ? '기존 편성안과 적용본 삭제' : '저장된 편성안 없음';
+        const draft = preview.clearedAppliedTerms.includes(i + 1) ? '편성안만 복원 · 기존 적용본 삭제' : '편성안만 있음';
+        item.textContent = (i + 1) + '학기 전담표 · ' + (term ? (term.confirmed ? '편성안과 적용본' : draft) : empty);
         terms.append(item);
       });
+      if (preview.clearedBands) {
+        const item = document.createElement('li');
+        item.textContent = '인접 학년도와 공유하는 기존 학년군 배당 ' + preview.clearedBands + '건 삭제';
+        terms.append(item);
+      }
       const after = document.createElement('p');
       after.textContent = (dirty ? '저장하지 않은 현재 입력을 닫고 ' : '복원 후 ') + target + '학년도를 엽니다.';
       scope.append(identity, coverage, terms, after);
+      if (existing) {
+        const preserve = document.createElement('button');
+        preserve.type = 'button';
+        preserve.textContent = '복원 전 ' + target + '학년도 저장본 받기';
+        const status = document.createElement('p');
+        status.setAttribute('role', 'status');
+        preserve.onclick = () => downloadBackup(target, status, '-복원전');
+        scope.append(preserve, status);
+      }
       review('학년도 백업 복원', scope,
-        () => { W.restore(backup); leaving = true; location.href = 'school.html?year=' + target; }, target + '학년도 복원', $('restore'));
+        () => { preview.apply(); leaving = true; location.href = 'school.html?year=' + target; }, target + '학년도 복원', $('restore'));
     } catch (e) {
       error(e instanceof SyntaxError ? 'JSON 형식을 읽을 수 없습니다. 학년도 백업 파일을 다시 선택하세요.' : e.message, 'tools-error');
     }

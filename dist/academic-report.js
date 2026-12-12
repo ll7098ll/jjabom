@@ -24,21 +24,30 @@
     return subjects;
   }
 
-  function subjectTable(ctx, subjects, showAllTerms = false) {
-    const { annual, terms } = ctx.summary;
+  // In both the comparison table and the school-wide checks, a blank goal is
+  // different from zero and the second-term goal is the remaining annual hours.
+  function subjectHours(ctx,subjects=reportSubjects(ctx)) {
     const targets = ctx.allocation.targets || {};
     const firstGoals = {...ctx.cls.term1Targets, ...autonomyTermGoals(ctx)};
-    const withTerms = showAllTerms || subjects.some(subject => Number.isSafeInteger(firstGoals[subject.id]));
-    const measured = (planned, target) => [planned, target ?? missing, target == null ? '—' : planned - target];
-    const rows = subjects.map(subject => {
+    return subjects.map(subject=>{
       const id = subject.id;
       const target = targets[id], first = firstGoals[id];
       const hasBothGoals = Number.isSafeInteger(target) && Number.isSafeInteger(first);
       const second = hasBothGoals && target >= first ? target - first : null;
-      const termPlans = terms.map(term => term.subjects[id] || 0);
-      const termCells = withTerms ? [...measured(termPlans[0], first), ...measured(termPlans[1], second)] : termPlans;
-      if (withTerms && hasBothGoals && first > target) termCells[4] = '목표 확인';
-      return [subject.name, ...termCells, ...measured(annual.subjects[id] || 0, target)];
+      const planned=[ctx.summary.annual,...ctx.summary.terms].map(term=>term.subjects[id] || 0);
+      return {subject,planned,goals:[target,first,second],invalid:hasBothGoals && first>target};
+    });
+  }
+
+  function subjectTable(ctx, subjects, showAllTerms = false) {
+    const { annual, terms } = ctx.summary;
+    const hours = subjectHours(ctx,subjects);
+    const withTerms = showAllTerms || hours.some(row=>Number.isSafeInteger(row.goals[1]));
+    const measured = (planned, target) => [planned, target ?? missing, target == null ? '—' : planned - target];
+    const rows = hours.map(({subject,planned,goals,invalid}) => {
+      const termCells = withTerms ? [...measured(planned[1],goals[1]), ...measured(planned[2],goals[2])] : planned.slice(1);
+      if (withTerms && invalid) termCells[4] = '목표 확인';
+      return [subject.name, ...termCells, ...measured(planned[0],goals[0])];
     });
     const headers = withTerms
       ? ['교과·과목', '1학기 편성', '1학기 목표', '1학기 차이', '2학기 편성', '2학기 목표', '2학기 차이', '연간 편성', '연간 목표', '연간 차이']
@@ -223,7 +232,8 @@
     for (const day of ctx.summary.days) {
       const count = Math.max(day.baseLessons.length, day.lessons.length, ...(day.impacts || []).map(entry => entry.period));
       for (let i = 0; i < count; i++) {
-        const impact = day.impacts?.find(entry => entry.period === i+1 && entry.lesson?.subjectId === subjectId);
+        const impact = day.impacts?.find(entry => entry.code !== 'weekday-added' &&
+          entry.period === i+1 && entry.lesson?.subjectId === subjectId);
         const before = impact?.lesson || day.baseLessons[i], after = day.lessons[i];
         if (before?.subjectId !== subjectId && after?.subjectId !== subjectId) continue;
         const changes = before?.subjectId !== after?.subjectId || before?.teacherId !== after?.teacherId;
@@ -315,9 +325,9 @@
     inputs.forEach(input => { update(input); input.oninput = () => update(input); });
     body.querySelector('form').onsubmit = event => {
       event.preventDefault();
+      const previous = ctx.cls.term1Targets;
       ctx.cls.term1Targets = checked;
-      ctx.close();
-      ctx.onChange();
+      if (ctx.onChange({onSaveFailure(){ctx.cls.term1Targets=previous;}})) ctx.close();
     };
   }
 
@@ -526,22 +536,6 @@
       gridHtml(table, escape)+'</section>').join('');
   }
 
-  function downloadBlob(blob,filename) {
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = filename;
-    document.body.append(link);
-    try { link.click(); } finally {
-      link.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-    }
-  }
-  function downloadData(report, format) {
-    const writer = format === 'xlsx' ? globalThis.TimetableXlsx : globalThis.TimetableHwpx;
-    downloadBlob(writer.create(report),report.title+'.'+format);
-  }
-
-  globalThis.AcademicReport = { render, build, trace, eventMode, curriculumTables, gradeDocumentTable, periodSubjectTable, eventPeriodTable,
-    bandGoalTable, threeYearTable, downloadBlob, downloadData, printData };
+  globalThis.AcademicReport = { render, build, trace, eventMode, curriculumTables, gradeDocumentTable, periodSubjectTable, eventPeriodTable, subjectHours,
+    bandGoalTable, threeYearTable, printData };
 })();

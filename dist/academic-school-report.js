@@ -138,7 +138,8 @@
     return table(title, subtitle, headers, widths, rows);
   }
 
-  function build(ctx) {
+  // Exports refer to these keys so changing the printed headings cannot drop a table.
+  function tables(ctx) {
     const report = aggregate(ctx);
     const title = ctx.plan.year + '학년도 전교 학사일정';
     const totals = table('학년별 학기·연간 합계', title,
@@ -153,9 +154,13 @@
     const eventRows = sortedEvents(report.allEvents).map(e =>
       [e.start, e.end || e.start, e.title, targetName(e), globalThis.AcademicReport.eventMode(e)]);
     const events = table('일정 목록', title, ['시작일', '종료일', '일정', '적용 대상', '운영 방식'], [15, 15, 32, 17, 35], eventRows);
-    return {title, tables: [calendar, totals,
-      weekTable(report, '주별 운영 시수', title + ' · 단위: 차시', s => s.periods, true),
-      weekTable(report, '주별 수업일수', title + ' · 단위: 일', s => s.schoolDays, false), events]};
+    return {calendar, totals,
+      weeklyPeriods:weekTable(report, '주별 운영 시수', title + ' · 단위: 차시', s => s.periods, true),
+      weeklyDays:weekTable(report, '주별 수업일수', title + ' · 단위: 일', s => s.schoolDays, false), events};
+  }
+
+  function build(ctx) {
+    return {title:ctx.plan.year+'학년도 전교 학사일정', tables:Object.values(tables(ctx))};
   }
 
   function htmlGrid(grid, escape, formatCell) {
@@ -210,21 +215,7 @@
       '</h2><p>' + ctx.escape(grid.subtitle) + '</p>' + htmlGrid(grid, ctx.escape) + '</section>').join('');
   }
 
-  function download(ctx, format) {
-    const data = build(ctx);
-    const writer = format === 'xlsx' ? globalThis.TimetableXlsx : globalThis.TimetableHwpx;
-    const url = URL.createObjectURL(writer.create(data));
-    const anchor = document.createElement('a');
-    anchor.href = url;
-    anchor.download = data.title + '.' + format;
-    document.body.append(anchor);
-    try { anchor.click(); } finally {
-      anchor.remove();
-      setTimeout(() => URL.revokeObjectURL(url), 30000);
-    }
-  }
-
-  const api = {summary, aggregate, build, renderOverview, render, print, download};
+  const api = {summary, aggregate, tables, build, renderOverview, render, print};
   globalThis.AcademicSchoolReport = api;
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })();

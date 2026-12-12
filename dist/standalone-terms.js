@@ -12,7 +12,7 @@
     const normalize = source => {
       const value = structuredClone(source);
       for (const teacher of value.teachers) if (teacher.assignmentMode === 'shared') delete teacher.assignmentMode;
-      for (const key of ['timeRules', 'visits', 'rotations']) if (!value[key]?.length) delete value[key];
+      for (const key of ['timeRules', 'visits', 'rotations', 'lockedLessons']) if (!value[key]?.length) delete value[key];
       return JSON.stringify(value, (_, item) => item && typeof item === 'object' && !Array.isArray(item)
         ? Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]])) : item);
     };
@@ -69,7 +69,7 @@
           throw new Error(removed.name + '에 연결된 ' + term + '학기 수업이나 배정 조건을 먼저 변경하세요.');
       }
     }
-    return result;
+    return workspace.pruneTermSettings(result);
   }
 
   function update(record, term, payload, before) {
@@ -82,7 +82,10 @@
     const peerModel = syncCatalog(assignments, payload.model, otherTerm);
     const nextPeer = {...peer, model: peerModel};
     if (JSON.stringify(peerModel.requirements) !== JSON.stringify(peer.model.requirements) ||
-        JSON.stringify(peerModel.subjects) !== JSON.stringify(peer.model.subjects)) delete nextPeer.result;
+        JSON.stringify(peerModel.subjects) !== JSON.stringify(peer.model.subjects)) {
+      delete nextPeer.result;
+      delete nextPeer.drafts;
+    }
     for (const room of peerModel.rooms || []) {
       const old = peer.model.rooms?.find(item => item.id === room.id);
       if (old && TimetableVisits.roomCapacity(room) < TimetableVisits.roomCapacity(old))

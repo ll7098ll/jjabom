@@ -10,6 +10,10 @@
     const offset=grade % 2 === 0 ? 1 : 0;
     return 'sigan.academic.band.v1.'+(year-offset)+'.'+(grade-offset);
   }
+  function bandSources(grade) {
+    const paired=year+(grade%2 ? 1 : -1);
+    return [bandKey(grade,year),key(paired),'sigan.academic.v1.'+paired];
+  }
   // The older pupils finish their band this year. The younger pupils finish it next year.
   function currentCohortGrades(grade) {
     const lower=grade%2 ? grade : grade-1;
@@ -33,6 +37,7 @@
   let year = years.includes(requestedYear) ? requestedYear : years.includes(prefs.year) ? prefs.year : defaultYear;
   SchoolWorkspace.selectYear(year);
   let month = prefs.year === year && /^\d{4}-\d\d$/.test(prefs.month || '') ? prefs.month : year+'-03';
+  let session, pendingRefresh = false;
   let plan = loadPlan();
   let toastTimer;
   const requestedGrade=Number(requested.get('grade'));
@@ -62,7 +67,44 @@
     return read(key(value)) || read('sigan.academic.v1.'+value);
   }
   function loadPlan() {
-    return SchoolWorkspace.readPlan(year);
+    pendingRefresh=false;
+    session=AcademicSession.open(year,SchoolWorkspace);
+    return session.plan;
+  }
+  function editingSurface() {
+    return document.querySelector('dialog[open]') || document.querySelector('#period-editor:not([hidden])');
+  }
+  function warnExternalChange(editor) {
+    pendingRefresh=true;
+    AcademicExports.invalidate();
+    const conflict=!session.isCurrent();
+    const message=conflict ?
+      '다른 창에서 학교 자료를 변경했습니다. 덮어쓰기를 막기 위해 저장을 중단했습니다. 입력을 따로 복사한 뒤 편집을 닫으면 최신 자료를 불러옵니다.' :
+      '다른 창에서 자료가 변경되었습니다. 편집을 마치고 창을 닫으면 최신 자료를 불러옵니다.';
+    if (!editor) {notify(message);return;}
+    const host=editor.querySelector('.ac-form-body, #dialog-body') || editor;
+    let alert=host.querySelector('[data-external-change]');
+    if (!alert) {
+      alert=document.createElement('p');
+      alert.dataset.externalChange='';
+      alert.setAttribute('role','alert');
+      host.prepend(alert);
+    }
+    alert.textContent=message;
+  }
+  function canSave() {
+    if (session.isCurrent()) return true;
+    warnExternalChange(editingSurface());
+    return false;
+  }
+  function refreshWhenIdle() {
+    if (!pendingRefresh || editingSurface()) return;
+    plan=loadPlan();
+    cachedSchool=null;
+    if(currentTab()==='allocation' && allocationEditor) {
+      currentCohortGrades(allocationGrade).forEach((g,i)=>allocationEditor.refreshState(i,bandState(g)));
+    } else render();
+    notify('다른 창에서 변경한 자료를 반영했습니다.');
   }
   function notify(message) {
     $('live-status').textContent=message;
@@ -71,7 +113,11 @@
   }
   function save() {
     try {
-      SchoolWorkspace.savePlan(year,plan);
+      if (!session.save(plan)) {
+        warnExternalChange(editingSurface());
+        return false;
+      }
+      allocationRevision++;
       $('save-state').textContent='이 기기에 저장됨';
       return true;
     } catch {
@@ -85,7 +131,10 @@
   }
   function changed(options){
     const saved=save();
-    if(!saved) options?.onSaveFailure?.();
+    if(!saved && options?.onSaveFailure) {
+      options.onSaveFailure();
+      return false;
+    }
     if(saved && options?.month) month=options.month;
     cachedSchool=null;
     render();
@@ -102,6 +151,7 @@
     document.title='짜봄 · '+heading.trim();
   }
   document.addEventListener('close',updatePageTitle,true);
+  document.addEventListener('close',refreshWhenIdle,true);
   function modal(title,body) {
     if(!dialog.open) {
       const trigger=document.activeElement;
@@ -128,18 +178,7 @@
   }
   function context() {
     const gradeSubjects=new Map();
-    const timetables=new Map();
-    const projectors=new WeakMap();
-    function timetableForTerm(term) {
-      if (!timetables.has(term)) timetables.set(term,SchoolWorkspace.loadTimetable(year,term)?.confirmed || null);
-      return timetables.get(term);
-    }
-    function getProjector(source=plan) {
-      if (!projectors.has(source)) {
-        projectors.set(source,IntegratedSchedule.createProjector({plan:source,classes:source.schoolClasses || [],timetableForTerm}));
-      }
-      return projectors.get(source);
-    }
+    const {timetableForTerm,getProjector}=session;
     let subjectsRevision=allocationRevision;
     function subjectsForGrade(grade) {
       if(subjectsRevision!==allocationRevision) {
@@ -163,9 +202,9 @@
       return subjects;
     }
     const profile = SchoolWorkspace.read(year);
-    return {plan,year,month,E,storageKey:key(year),school:schoolSummary(),subjectsForGrade,timetableForTerm,getProjector,
+    return {plan,year,month,E,storageKey:key(year),get school(){return schoolSummary();},subjectsForGrade,timetableForTerm,getProjector,
       schoolName:profile?.schoolName || '', rooms:profile?.rooms || [],
-      host:$('panel'),escape,option,modal,close:()=>dialog.close(),notify,onChange:changed,save,updatePageTitle,
+      host:$('panel'),escape,option,modal,close:()=>dialog.close(),notify,onChange:changed,save,canSave,refreshWhenIdle,updatePageTitle,
       get reportTerm(){return reportTerm;},selectReportTerm(value){reportTerm=value;},
       openClass(classId){selectedClass=classId;focusAfterNavigation='[data-class-picker]';location.hash='classes';},
       setMonth(value){month=value;render();},
@@ -233,16 +272,19 @@
   }
   const titles={calendar:'전교 학사일정',allocation:'교육과정 시간 배당',report:'학년 공통 교과별 시수표',classes:'학급별 통합 시수'};
   function renderGradeWorkspace(view) {
-    view.host.innerHTML='<section class="workspace-card grade-workspace"><label class="grade-picker">작업할 학년 <select id="detail-grade">'+
+    view.host.innerHTML='<section class="workspace-card grade-workspace"><div id="school-review"></div><label class="grade-picker">작업할 학년 <select id="detail-grade">'+
       option('','학년 선택',!detailGrade)+plan.grades.map(row=>option(row.grade,row.name,row.grade===detailGrade)).join('')+'</select></label>'+
       (!detailGrade && plan.grades.some(row=>view.school.byGradeId.get(row.id).annual.unassigned) ?
         '<aside class="unassigned-help"><strong>미배정 교시는 수업 반영이 필요합니다</strong><p>요일별 교시 수만 입력하면 교과가 정해지지 않은 칸으로 집계됩니다. 교과 목표 입력만으로는 수업이 자동 배정되지 않습니다. 학년을 선택해 상세 시수를 확인하거나 전담 수업을 배정·적용하세요.</p><a class="soft-btn" href="generator.html?year='+year+'">전담 수업 배정·적용</a></aside>' : '')+
       '<details'+(detailGrade?'':' open')+'><summary>학년 공통 연간 교과 시수</summary><p class="hint">학년을 선택하면 학기별 교과 시수를 확인할 수 있습니다. 3~6학년은 학교자율시간도 추가할 수 있습니다. 전담 수업과 학급 행사를 반영한 결과는 학급별 통합 시수에서 확인하세요.</p><div class="table-scroll" id="grade-table" tabindex="0" role="region" aria-label="학년 공통 연간 교과 시수표"></div></details></section><div id="grade-detail" tabindex="-1"></div>';
-    $('detail-grade').onchange=event=>{
-      detailGrade=Number(event.target.value) || null;
+    function selectGrade(grade) {
+      detailGrade=grade;
       render();
       (detailGrade ? $('grade-detail') : $('detail-grade')).focus();
-    };
+    }
+    $('detail-grade').onchange=event=>selectGrade(Number(event.target.value) || null);
+    AcademicReview.mount($('school-review'),view,gradeContext,selectGrade,requested.get('review')==='classes');
+    requested.delete('review');
     renderGradeTable();
     if(!detailGrade) return;
     const detail=gradeContext(view,plan.grades.find(row=>row.grade===detailGrade));
@@ -385,22 +427,33 @@
       ? `<label>2학기 시작일<input type="date" readonly value="${escape(plan.yearRanges.term2Start)}"></label>
         <div><button type="button" class="soft-btn" id="settings-ranges">연간 기간 설정</button></div>`
       : `<label>2학기 시작일<input id="second-term" type="date" required min="${year}-03-02" max="${E.bounds(year).end}" value="${escape(plan.secondTerm)}"></label>
-        <p class="hint">여름방학이 등록되어 있으면 2학기 시작일 바로 전날까지 방학으로 반영합니다.</p>`;
+        <p class="hint">여름방학이 등록되어 있으면 2학기 시작일 바로 전날까지 방학으로 반영합니다.</p>
+        <div data-term-impact aria-live="polite"></div>`;
     const body=modal('학년도 설정',`<form id="term-form">${termControl}
       <p class="hint">${supported?'공휴일이 기본 등록되어 있습니다.':'이 학년도의 공휴일은 달력에서 직접 등록하세요.'} 학교의 방학과 재량휴업일은 달력에서 기간으로 등록하세요.</p>
       ${supported?'<p class="hint"><a href="https://www.kasa.go.kr/prog/plcyBrf/brief/kor/sub01_01_04/view.do?plcyBrfNo='+(year===2027?'431':'202')+'" target="_blank" rel="noopener">우주항공청 월력요항</a>'+(year===2027?' · <a href="https://astro.kasi.re.kr/life/post/calendardata" target="_blank" rel="noopener">2028년 1~2월 예비 달력자료</a>':'')+'</p>':''}
       <details><summary>수업일수 기준 및 감축 사유</summary><p class="hint">일반 초등학교의 연간 수업일수 기준은 매 학년 190일 이상입니다. 예외 적용은 학교의 결정과 보고 요건을 확인하세요. <a href="https://www.law.go.kr/lsLinkCommonInfo.do?chrClsCd=010202&amp;lsJoLnkSeq=1032860217" target="_blank" rel="noopener">초·중등교육법 시행령 제45조</a></p><label>학교의 감축 사유 (해당 시)<input id="reduction-reason" maxlength="400" value="${escape(plan.reductionReason)}"></label></details>
       <p class="error" role="alert" id="term-error"></p><div class="button-row"><button class="primary-btn">학기 설정 저장</button></div></form>`);
+    function proposedTerm() {
+      const next=AcademicPeriods.propose(plan,'term2',{start:$('second-term').value});
+      const error=next.error || AcademicYearEnd.validate(next.plan);
+      $('term-error').textContent=error || '';
+      return error ? null : next.plan;
+    }
+    if(!ranges) $('second-term').onchange=()=>{
+      const output=body.querySelector('[data-term-impact]');
+      AcademicImpact.render(context(),output,proposedTerm());
+    };
     body.querySelector('#term-form').onsubmit=e=>{
       e.preventDefault();
+      const previous=plan;
       if (!ranges) {
-        const next=AcademicPeriods.propose(plan,'term2',{start:$('second-term').value});
-        const error=next.error || AcademicYearEnd.validate(next.plan);
-        if(error){$('term-error').textContent=error;return;}
-        plan=next.plan;
+        const next=proposedTerm();
+        if(!next) return;
+        plan=next;
       }
       plan={...plan,reductionReason:$('reduction-reason').value.trim()};
-      dialog.close();changed();
+      if (changed({onSaveFailure(){plan=previous;}})) dialog.close();
     };
     if (ranges) {
       const button=$('settings-ranges'), reason=$('reduction-reason');
@@ -408,8 +461,9 @@
       reason.oninput=()=>{button.textContent=reasonChanged()?'사유 저장 후 연간 기간 설정':'연간 기간 설정';};
       button.onclick=()=>{
         if (reasonChanged()) {
+          const previous=plan;
           plan={...plan,reductionReason:reason.value.trim()};
-          save();
+          if (!save()) {plan=previous;return;}
         }
         dialog.close();openRanges('term2');
       };
@@ -492,6 +546,13 @@
   }
   function openExports() {
     const view=context();
+    const current=session.watchExports(plan.grades.flatMap(({grade})=>bandSources(grade)));
+    view.canExport=()=>{
+      if (pendingRefresh) return false;
+      if (current()) return true;
+      warnExternalChange(editingSurface());
+      return false;
+    };
     AcademicExports.open(view,exportOptions(view));
   }
   $('export').onclick=openExports;
@@ -525,23 +586,23 @@
     if(currentTab()==='calendar' && !openingReportDate)resetCalendar();
     const focus=openingReportDate ? '.ac-calendar .is-selected' : focusAfterNavigation;
     openingReportDate=false;focusAfterNavigation='';
-    render();openLinkedExports();
+    render();refreshWhenIdle();openLinkedExports();
     if(focus)document.querySelector(focus)?.focus();
     else window.scrollTo(0,0);
   });
   window.addEventListener('storage',e=>{
     if(e.key?.startsWith('sigan.academic.band.v1.')) allocationRevision++;
-    if(e.key===key(year) || e.key==='sigan.school.v1.'+year || e.key?.startsWith('sigan.school.timetable.v1.'+year+'.') || e.key===null){
-      plan=loadPlan();cachedSchool=null;
-      document.querySelectorAll('dialog[open]').forEach(d=>d.close());
-      if(currentTab()==='allocation' && allocationEditor) {
-        currentCohortGrades(allocationGrade).forEach((g,i)=>allocationEditor.refreshState(i,bandState(g)));
-        return;
-      }
-      render();notify('다른 창에서 변경한 자료를 반영했습니다.');
+    const affected=grade=>bandSources(grade).includes(e.key);
+    const editor=editingSurface();
+    if(editor && (session.affected(e.key) || plan.grades.some(row=>affected(row.grade)))) {
+      warnExternalChange(editor);
+      return;
+    }
+    if(session.affected(e.key)){
+      pendingRefresh=true;
+      refreshWhenIdle();
     } else if(['allocation','report','classes'].includes(currentTab())) {
       const grades=currentTab()==='allocation' ? currentCohortGrades(allocationGrade) : plan.grades.map(row=>row.grade);
-      const affected=grade=>e.key===bandKey(grade,year) || e.key===key(year+(grade%2?1:-1));
       if(currentTab()==='allocation') {
         grades.forEach((grade,index)=>{if(affected(grade)) allocationEditor?.refreshState(index,bandState(grade));});
       } else if(grades.some(affected)) render();

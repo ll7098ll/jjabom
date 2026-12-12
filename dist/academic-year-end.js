@@ -60,10 +60,10 @@
     return result;
   }
 
-  function validate(plan) {
+  function validate(plan, previous) {
     if (plan.yearRanges) {
       const ranges = globalThis.AcademicYearRanges || require('./academic-year-ranges.js');
-      return ranges.validate(plan);
+      return ranges.validate(plan, previous);
     }
     if (!configured(plan)) return null;
     const fields = read(plan);
@@ -74,7 +74,7 @@
       const earlierWinter = periods.breaks(plan, 'winterBreak').find(event => event.start <= lastCeremony);
       if (earlierWinter) return '‘'+earlierWinter.title+'’이 종업·졸업 전에 시작합니다. 이 방학을 연결해 종업·졸업 뒤로 옮기거나 ‘개학 후 종업·졸업’을 선택하세요.';
     }
-    const grades = E.gradeRows(plan);
+    const grades = E.validationRows(plan);
     for (const grade of grades) {
       const anchors = grade.grade === 6 ? [[fields.graduation, '졸업일']] : [[fields.closing, '종업일']];
       if (fields.mode === 'return') anchors.unshift([fields.reopening, '개학일']);
@@ -86,20 +86,15 @@
         }
       }
     }
-    const teaching = plan.events.filter(event => !managed(event) && event.type !== 'closed' && event.type !== 'note');
     for (const window of closures(fields, E.bounds(plan.year).end)) {
       const record = plan.events.find(event => event.yearEndRole === window.role);
       if (!record || record.type !== 'closed' || record.start !== window.start || record.end !== window.end ||
           grades.some(grade => E.appliesTo(record, grade) !== E.appliesTo(window, grade))) {
         return window.title + ' 기간을 학년말 설정에서 졸업·종업일 및 개학일과 함께 조정하세요.';
       }
-      for (const event of teaching) {
-        if (event.start > window.end || (event.end || event.start) < window.start) continue;
-        const grade = grades.find(row => E.appliesTo(window, row) && E.appliesTo(event, row));
-        if (!grade) continue;
-        const date = event.start > window.start ? event.start : window.start;
-        return date + ' · ' + grade.name + ' ' + window.title + '에 ‘' + event.title + '’ 수업 일정이 있습니다. 해당 일정이나 학년말 날짜를 조정하세요.';
-      }
+      const conflict = E.closureConflict(grades,plan.events,record,previous);
+      if (conflict) return conflict.date + ' · ' + conflict.row.name + ' ' + window.title + '에 ‘' +
+        conflict.event.title + '’ 수업 일정이 있습니다. 해당 일정이나 학년말 날짜를 조정하세요.';
     }
     return null;
   }
@@ -119,7 +114,8 @@
         const error = E.validateEvent(cleared, original);
         if (error) return { error:'기존 겨울방학을 복원할 수 없습니다. ' + error };
       }
-      return { plan:cleared };
+      const issue = E.validateReopening(plan,cleared);
+      return issue ? { error:issue } : { plan:cleared };
     }
     if (fields.mode !== 'finish' && fields.mode !== 'return') return { error:'학년말 운영 방식을 선택하세요.' };
     const error = dateError(plan, fields);
@@ -166,7 +162,7 @@
       const error = E.validateEvent(candidate, original);
       if (error) return { error:'기존 겨울방학을 복원할 수 없습니다. ' + error };
     }
-    const issue = validate(candidate);
+    const issue = validate(candidate,plan) || E.validateReopening(plan,candidate);
     return issue ? { error:issue } : { plan:candidate };
   }
 

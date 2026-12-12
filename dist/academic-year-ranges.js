@@ -75,28 +75,25 @@
     return events.sort((a,b) => a.start.localeCompare(b.start) || last(a).localeCompare(last(b)));
   }
 
-  function validate(plan) {
+  function validate(plan, previous) {
     const d = plan.yearRanges;
     if (!d) return null;
     const issue = dateError(plan, d);
     if (issue) return issue;
-    const closures = plan.events.filter(e => e.yearRangeRole && e.type === 'closed');
-    for (const e of plan.events.filter(e => e.type !== 'closed' && e.type !== 'note')) {
-      for (const closed of closures) {
-        if (e.start > last(closed) || last(e) < closed.start) continue;
-        const grade = E.gradeRows(plan).find(g => E.appliesTo(e, g) && E.appliesTo(closed, g));
-        if (grade) return max(closed.start,e.start)+' · '+grade.name+' ‘'+e.title+'’ 일정이 '+closed.title+' 기간과 겹칩니다.';
-      }
+    const rows = E.validationRows(plan);
+    for (const closed of plan.events.filter(e => e.yearRangeRole && e.type === 'closed')) {
+      const conflict = E.closureConflict(rows,plan.events,closed,previous);
+      if (conflict) return conflict.date+' · '+conflict.row.name+' ‘'+conflict.event.title+'’ 일정이 '+closed.title+' 기간과 겹칩니다.';
     }
     for (const e of plan.events.filter(e => ['reopening','closing','graduation'].includes(e.yearRangeRole))) {
-      for (const grade of E.gradeRows(plan).filter(g => E.appliesTo(e, g))) {
+      for (const grade of rows.filter(g => E.appliesTo(e, g))) {
         if (!E.resolveDay(plan,grade.id,e.start).open) return e.start+' · '+grade.name+' '+e.title+'은 수업일에 지정하세요.';
       }
     }
     return null;
   }
 
-  function propose(plan, draft = {}) {
+  function propose(plan, draft = {}, previous = plan) {
     const d = {mode:draft.mode || 'unset'};
     for (const key of Object.keys(fields)) d[key] = draft[key] ?? '';
     if (d.mode !== 'return') d.reopening = '';
@@ -175,7 +172,7 @@
       secondEnd && (winterEnd || secondEnd);
     if (endOfTeaching) closed('afterFinish','학년말 휴업',shift(endOfTeaching,1),year.end);
     const candidate = {...plan,secondTerm,events,yearRanges:d};
-    const issue = validate(candidate);
+    const issue = validate(candidate,previous) || E.validateReopening(previous,candidate);
     return issue ? {error:issue} : {plan:candidate};
   }
 

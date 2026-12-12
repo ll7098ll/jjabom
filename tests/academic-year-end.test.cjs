@@ -117,3 +117,19 @@ test('기존 겨울방학은 두 학년말 방식 사이를 옮겨도 한 번만
   assert.deepEqual(Y.propose(completed, {mode:'none'}).plan.events, [saved]);
   assert.deepEqual(Y.propose(reopened, {mode:'none'}).plan.events, [saved]);
 });
+
+test('학년말 휴업은 종업·졸업 순서에 따라 해당 학급의 대체 행사만 차단하고 단축기는 건너뛴다', () => {
+  const source=fresh();
+  source.schoolClasses=[{id:'c4',name:'4학년 1반',grade:4},{id:'c6',name:'6학년 1반',grade:6}];
+  const trip=event('체험학습','replace',finish.closing,
+    {scope:'class',target:'c4',fromPeriod:1,toPeriod:1,subjectId:'creative'});
+  const short=event('단축기','length',finish.closing,
+    {scope:'grades',target:[4],end:'2027-01-15',category:'adjustmentPeriod',gradePeriods:{4:[4,4,4,4,4]}});
+  const plan=Y.propose({...source,events:[short,trip]},finish).plan;
+  assert.equal(Y.validate(plan),null);
+  assert.equal(E.resolveDay(plan,'c4',finish.closing).lessons.length,4);
+  assert.equal(E.resolveDay(plan,'c4','2027-01-12').lessons.length,0);
+  assert.match(Y.propose({...source,events:[{...trip,target:'c6'}]},finish).error,/2027-01-11.*6학년 1반.*체험학습/);
+  assert.match(Y.propose({...source,events:[{...trip,start:'2027-01-12',end:'2027-01-12'}]},finish).error,
+    /2027-01-12.*4학년 1반.*체험학습/);
+});

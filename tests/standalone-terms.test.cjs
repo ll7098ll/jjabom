@@ -68,3 +68,30 @@ test('standalone period visits stay in their semester and protect connected reso
   assert.throws(() => update(spring, 2, {model:edited}, fall), /1학기/);
   assert.equal(spring.model.visits[0].teacherId, 't1');
 });
+
+test('독립 편성의 상대 학기 비교안과 제거된 교사 조건은 정리하고 남은 교사의 고정은 유지한다', () => {
+  const first = snapshot(TimetableEngine.defaultModel());
+  const model = load(first,2).model;
+  model.teachers[0].blocked=[];
+  const result = TimetableEngine.generate(model);
+  const fixed = id => {
+    const {requirementId,slot} = result.lessons.find(row => row.teacherId===id);
+    return {requirementId,slot};
+  };
+  model.lockedLessons=[fixed('t1'),fixed('t2')];
+  model.preferences={teachers:{t1:{days:[0]},t2:{periods:[1]}},subjects:{english:'am'}};
+  const drafts={options:[result.lessons],previous:result.lessons};
+  const record=update(first,2,{model,result,drafts},model);
+  const before=load(record,1).model;
+  const keep=update(record,1,{model:before},before);
+  assert.deepEqual(keep.secondTerm.drafts,drafts);
+  const after=structuredClone(before);
+  after.requirements=after.requirements.filter(row=>row.teacherId!=='t1');
+  after.teachers=after.teachers.filter(t=>t.id!=='t1');
+  const next=update(record,1,{model:after},before);
+  assert.equal(next.secondTerm.result,undefined);
+  assert.equal(next.secondTerm.drafts,undefined);
+  assert.deepEqual(next.secondTerm.model.lockedLessons,[fixed('t2')]);
+  assert.deepEqual(next.secondTerm.model.preferences,{teachers:{t2:{periods:[1]}},subjects:{english:'am'}});
+  assert.equal(record.secondTerm.model.lockedLessons.length,2);
+});

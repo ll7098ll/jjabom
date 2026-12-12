@@ -158,6 +158,7 @@
       preview.hidden = !candidate;
       previewReady = false;
       showPreview();
+      AcademicImpact.inDisclosure(ctx,preview,candidate);
       ctx.onPeriodDraftChange();
     }
 
@@ -188,8 +189,7 @@
         if (!candidate || save.disabled) return;
         Object.assign(ctx.plan,{events:candidate.events, secondTerm:candidate.secondTerm, yearRanges:candidate.yearRanges});
       }
-      destroy();
-      onFinish(apply);
+      if (onFinish(apply)!==false) destroy();
     }
     function onKey(event) {
       if (event.key === 'Escape' && !event.defaultPrevented) {event.preventDefault();finish(false);}

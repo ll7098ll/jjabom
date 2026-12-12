@@ -190,6 +190,40 @@ test('school hours change both directions; a class-only adjustment never changes
   assert.equal(monday.lessons.length,0);
 });
 
+test('학교 기본정보의 운영 교시 감축으로 학급 행사가 사라지면 학교·계획 모두 원본을 유지한다', () => {
+  W.saveProfile(school(2027));
+  const plan=W.readPlan(2027);
+  plan.events.push({id:'trip',title:'창체행사',scope:'class',target:cls.id,type:'replace',
+    fromPeriod:5,toPeriod:5,subjectId:'creative',start:'2027-03-08'});
+  W.savePlan(2027,plan);
+  const before=structuredClone(localStorage.items), profile=W.read(2027);
+  profile.gradeHours[4][0]=4;
+  assert.throws(()=>W.saveProfile(profile,profile.revision),/2027-03-08.*4학년 1반.*창체행사.*마지막 교시/);
+  assert.deepEqual(localStorage.items,before);
+  assert.equal(AcademicEngine.summarize(W.readPlan(2027),cls.id).annual.subjects.creative,1);
+
+  plan.gradeHours.weeks={'2027-03-08':{4:[5,null,null,null,null]}};
+  W.savePlan(2027,plan);
+  W.saveProfile(profile);
+  const updated=W.readPlan(2027);
+  assert.equal(AcademicEngine.resolveDay(updated,cls.id,'2027-03-08').lessons[4].subjectId,'creative');
+  assert.equal(AcademicEngine.resolveDay(updated,cls.id,'2027-03-15').lessons.length,4);
+});
+
+test('전년도 교시를 올해 첫 학교 설정에 복사할 때 기존 학년 일정의 교시도 검사한다', () => {
+  const prior=school(2026);
+  prior.gradeHours[4][0]=4;
+  W.saveProfile(prior);
+  const plan=W.readPlan(2027);
+  plan.events.push({id:'festival',title:'학년 축제',scope:'grade',target:4,type:'replace',
+    fromPeriod:5,toPeriod:5,subjectId:'creative',start:'2027-03-08'});
+  W.savePlan(2027,plan);
+  const before=structuredClone(localStorage.items);
+  const copied={...school(2027),gradeHours:W.read(2026).gradeHours};
+  assert.throws(()=>W.saveProfile(copied),/2027-03-08.*4학년.*학년 축제.*마지막 교시/);
+  assert.deepEqual(localStorage.items,before);
+});
+
 function legacyRecords() {
   const model=TimetableEngine.defaultModel();
   const legacy={model,result:TimetableEngine.generate(model),showLocations:true};
@@ -391,6 +425,184 @@ test('restore rejects damaged grade rows and confirmed models without overwritin
   assert.deepEqual([...localStorage.items.entries()],before);
 });
 
+test('주당 상한을 낮춘 뒤 실패한 초안은 복원하고 같은 조건의 적용본은 거절한다', () => {
+  W.saveProfile(school());
+  const original = W.syncModel(2026, null, 1);
+  original.requirements = [{id:'r', classId:cls.id, teacherId:'teacher', subjectId:'english', hours:5}];
+  const result = TimetableEngine.generate(original);
+  assert.equal(result.ok, true);
+  W.saveTimetable(2026, {model:original, result});
+  const profile = W.read(2026);
+  profile.teachers[0].maxWeeklyHours = 4;
+  W.saveProfile(profile, profile.revision);
+  const model = W.syncModel(2026, W.loadTimetable(2026).model, 1);
+  const failed = TimetableEngine.generate(model);
+  assert.equal(failed.ok, false);
+  W.saveTimetable(2026, {model, result:failed});
+  const data = JSON.parse(JSON.stringify(W.backup(2026)));
+  W.restore(data);
+  const draft = W.loadTimetable(2026);
+  assert.equal(draft.model.requirements[0].hours, 5);
+  assert.equal(draft.result.ok, false);
+  draft.model.requirements[0].hours = 4;
+  assert.equal(TimetableEngine.generate(draft.model).ok, true);
+  data.terms[0].confirmed = {model, result};
+  assert.throws(() => W.restore(data), /적용본.*상한/);
+  delete data.terms[0].confirmed;
+  data.terms[0].model.requirements[0].teacherId = 'missing';
+  assert.throws(() => W.restore(data), /편성안/);
+});
+
+test('불완전한 학사자료를 교체 전에 거절하고 빈 교시 상속과 정상 서식·일정은 유지한다', () => {
+  W.saveProfile(school());
+  const data = W.backup(2026);
+  data.profile.schoolName = '복원할 학교';
+  const day = {grade:4, date:'2026-03-10', period:2};
+  data.plan.documentDetails = {
+    bell:[{label:'1교시', scope:0, start:'09:00', end:'09:40'}],
+    creative:[{...day, area:'자율', activity:'학급 회의'}], cross:[{...day, topic:'안전'}],
+    events:[{event:'입학식', place:'강당'}], autonomy:[{item:'마을 탐구', content:'체험'}]
+  };
+  data.plan.gradeHours = {base:{4:[null, 5, 0, 6, 10]}, weeks:{'2026-03-09':{4:[5, null, 4, null, null]}}};
+  const event = {id:'e', title:'학급 행사', type:'closed', start:day.date, scope:'class', target:cls.id};
+  data.plan.events.push(event);
+  const before = [...localStorage.items];
+  for (const damage of [
+    p => { p.teachers = {}; }, p => { p.teachers = [null]; },
+    p => { p.gradeHours.base[4][4] = 11; }, p => { p.gradeHours.weeks['2026-03-09'][4] = [5]; },
+    p => { p.gradeHours.weeks['2026-03-10'] = {}; },
+    p => { p.documentDetails.bell = {}; }, p => { p.documentDetails.creative = [null]; },
+    p => { p.documentDetails.cross[0].date = '2026-02-30'; },
+    p => { p.documentDetails.events[0].event = {}; }, p => { p.documentDetails.autonomy[0].item = ''; },
+    p => { p.events.at(-1).target = 'missing'; }, p => { p.events.push(event); },
+    p => { p.events.at(-1).type = 'replace'; },
+    p => { Object.assign(p.events.at(-1), {type:'length', periods:11}); },
+    p => { Object.assign(p.events.at(-1), {type:'weekday', weekday:5}); }
+  ]) {
+    const bad = structuredClone(data);
+    damage(bad.plan);
+    assert.throws(() => W.restore(bad), /백업 파일/, String(damage));
+    assert.deepEqual([...localStorage.items], before);
+  }
+  W.restore(JSON.parse(JSON.stringify(data)));
+  const plan = W.readPlan(2026);
+  assert.deepEqual(plan.events.at(-1), event);
+  assert.deepEqual(plan.documentDetails, data.plan.documentDetails);
+  assert.deepEqual(plan.gradeHours, data.plan.gradeHours);
+});
+
+test('저장 자료 읽기 실패는 빈 값과 구별하고 훼손된 원문도 보관할 수 있다', () => {
+  W.saveProfile(school());
+  const plan = W.readPlan(2026);
+  put('sigan.academic.v1.2026', plan);
+  for (const key of ['sigan.academic.band.v1.2025.3', 'sigan.school.timetable.v1.2026.2', 'sigan.academic.v2.2026']) {
+    localStorage.setItem(key, '{');
+    const before = [...localStorage.items];
+    assert.throws(() => W.backup(2026), /읽지 못해 작업을 중단/);
+    if (!key.includes('.band.')) {
+      const profile = W.read(2026);
+      profile.schoolName = '변경 후 백업';
+      assert.throws(() => W.saveProfile(profile, profile.revision), /읽지 못해 작업을 중단/);
+    }
+    assert.equal(W.yearRecords(2026)[key], '{');
+    assert.deepEqual([...localStorage.items], before);
+    localStorage.removeItem(key);
+  }
+  assert.deepEqual(W.backup(2026).plan, plan);
+});
+
+test('편성안만 복원하면 기존 학사 적용이 해제되는 학기를 구별한다', () => {
+  W.saveProfile(school());
+  const model = W.syncModel(2026, null, 1);
+  model.requirements = [{id:'r', classId:cls.id, teacherId:'teacher', subjectId:'science', hours:1}];
+  const draft = {model, result:TimetableEngine.generate(model)};
+  W.saveTimetable(2026, {...draft, confirmed:draft}, 1);
+  const data = W.backup(2026);
+  assert.deepEqual(W.prepareRestore(data).clearedAppliedTerms, []);
+  delete data.terms[0].confirmed;
+  const preview = W.prepareRestore(data);
+  assert.deepEqual(preview.clearedAppliedTerms, [1]);
+  assert.deepEqual(preview.clearedTerms, []);
+});
+
+test('복원 대기 중 저장본이 바뀌면 삭제 예정 학기·인접 학년군을 포함한 모든 항목을 보호한다', () => {
+  W.saveProfile(school());
+  const empty = W.backup(2026);
+  const band = 'sigan.academic.band.v1.2025.3';
+  put(band, {hours:20});
+  W.saveTimetable(2026, {model:W.syncModel(2026, null, 2)}, 2);
+  for (const key of [band, 'sigan.school.timetable.v1.2026.2', 'sigan.academic.v2.2026', 'sigan.school.v1.2026']) {
+    const preview = W.prepareRestore(empty);
+    assert.deepEqual(preview.clearedTerms, [2]);
+    assert.equal(preview.clearedBands, 1);
+    localStorage.setItem(key, localStorage.getItem(key) + ' ');
+    const changed = [...localStorage.items];
+    assert.throws(() => preview.apply(), /다른 창/);
+    assert.deepEqual([...localStorage.items], changed);
+  }
+  W.prepareRestore(empty).apply();
+  assert.equal(W.loadTimetable(2026, 2), null);
+  assert.equal(W.backup(2026).bands[band], null);
+  assert.deepEqual(W.prepareRestore(empty).clearedTerms, []);
+});
+
+test('백업의 학년군 배당 누락과 손상은 복원 전에 차단하고 명시적인 빈 값과 0은 보존한다', () => {
+  W.saveProfile(school());
+  const key='sigan.academic.band.v1.2025.3';
+  const band={goals:{math:150},targets:[{math:0},{math:null}],autonomy:[null,{
+    enabledTerms:[2],items:[{id:'course',name:'마을',groupId:'math',kind:'activity',hours:3,term:2}]
+  }]};
+  put(key,band);
+  const original=W.backup(2026);
+  const before=[...localStorage.items.entries()];
+  for (const damage of [
+    data=>delete data.bands, data=>{data.bands=null;}, data=>delete data.bands[key],
+    data=>{data.bands[key]=[];}, data=>{data.bands[key].goals.math=-1;},
+    data=>data.bands[key].targets.pop(), data=>{data.bands[key].targets[0].math='0';},
+    data=>{data.bands[key].autonomy[1].items[0].hours=-1;}
+  ]) {
+    const bad=structuredClone(original);
+    damage(bad);
+    for (const validate of [W.validateBackup,W.restore]) {
+      assert.throws(()=>validate(bad),/학년군/);
+      assert.deepEqual([...localStorage.items.entries()],before);
+    }
+  }
+  const empty=structuredClone(original);
+  empty.bands[key]=null;
+  W.restore(empty);
+  assert.equal(W.backup(2026).bands[key],null);
+  W.restore(original);
+  assert.deepEqual(W.backup(2026).bands[key],band);
+});
+
+test('적용본은 주당 시수와 담당 수업·학교 목록의 참조를 모두 대조하고 미완성 초안은 유지한다', () => {
+  W.saveProfile(school());
+  const data=W.backup(2026), model=W.syncModel(2026,null,2);
+  model.requirements=[{id:'r',classId:cls.id,teacherId:'teacher',subjectId:'science',roomId:'lab',hours:1}];
+  const result=TimetableEngine.generate(model);
+  assert.equal(result.ok,true);
+  data.terms[1]={model,result:{ok:true,lessons:[]},confirmed:structuredClone({model,result})};
+  const before=[...localStorage.items.entries()];
+  for (const damage of [
+    snap=>delete snap.result, snap=>{snap.result.ok=false;}, snap=>{snap.result.lessons=[];},
+    snap=>{snap.model.requirements[0].hours=2;},
+    ...['classId','teacherId','subjectId','roomId','requirementId'].map(field=>
+      snap=>{snap.result.lessons[0][field]='missing';}),
+    ...['classes','teachers','rooms'].map(type=>(snap,profile)=>{profile[type]=[];})
+  ]) {
+    const bad=structuredClone(data);
+    damage(bad.terms[1].confirmed,bad.profile);
+    for (const validate of [W.validateBackup,W.restore]) {
+      assert.throws(()=>validate(bad),/2학기 적용본/);
+      assert.deepEqual([...localStorage.items.entries()],before);
+    }
+  }
+  data.terms[1].confirmed.model.teachers.push({id:'former',name:'이전 교사'});
+  W.restore(data);
+  assert.deepEqual(W.loadTimetable(2026,2),data.terms[1]);
+});
+
 test('backup preview and restore reject applied overlaps while an old draft remains editable', () => {
   W.saveProfile(school());
   const data=W.backup(2026), model=W.syncModel(2026,null,1);
@@ -457,6 +669,62 @@ test('cross-term common edits reject stale saves and roll back both drafts and t
   W.saveTimetable(2026, {model:first}, 1);
   assert.throws(() => W.saveTimetable(2026, {model:second}, 2), /새로고침/);
   assert.equal(W.loadTimetable(2026, 2).model.requirements[0].hours, 2);
+});
+
+test('공통 수업 변경 시 상대 학기 비교안과 사라진 고정만 정리하고 기존 적용본은 보존한다', () => {
+  const profile=school();
+  profile.teachers.push({id:'unused',name:'담당 없음'});
+  W.saveProfile(profile);
+  const first=W.syncModel(2026,null,1);
+  first.requirements=['english','science'].map(id=>({id,subjectId:id,teacherId:'teacher',classId:cls.id,hours:1}));
+  W.saveTimetable(2026,{model:first},1);
+  const second=W.syncModel(2026,null,2);
+  second.lockedLessons=[{requirementId:'english',slot:1},{requirementId:'science',slot:2}];
+  second.preferences={teachers:{teacher:{maxDaily:3},unused:{days:[2]}},subjects:{english:'am'},sameGrade:true};
+  const result=TimetableEngine.generate(second);
+  assert.equal(result.ok,true,result.message);
+  const confirmed=structuredClone({model:second,result});
+  const drafts={previous:result.lessons,options:[result.lessons]};
+  W.saveTimetable(2026,{model:second,result,confirmed,drafts},2);
+  W.restore(W.backup(2026));
+  assert.deepEqual(W.loadTimetable(2026,2).drafts,drafts);
+  const active=W.syncModel(2026,W.loadTimetable(2026,1).model,1);
+  active.requirements.shift();
+  active.teachers.pop();
+  W.saveTimetable(2026,{model:active},1);
+  const peer=W.loadTimetable(2026,2);
+  assert.equal(peer.result,null);
+  assert.equal(peer.drafts,undefined);
+  assert.deepEqual(peer.confirmed,confirmed);
+  assert.deepEqual(peer.model.lockedLessons,[{requirementId:'science',slot:2}]);
+  assert.deepEqual(peer.model.preferences,{teachers:{teacher:{maxDaily:3}},subjects:{english:'am'},sameGrade:true});
+  W.restore(W.backup(2026));
+});
+
+test('초안에서 고정·교사 한도 충돌은 복원 후 편집할 수 있고 손상된 비교안과 적용본은 복원 전에 중단한다', () => {
+  W.saveProfile(school());
+  const model=W.syncModel(2026,null);
+  model.requirements=[{id:'one',classId:cls.id,teacherId:'teacher',subjectId:'science',hours:2,consecutive:true}];
+  model.lockedLessons=[{requirementId:'one',slot:0},{requirementId:'one',slot:1}];
+  const result=TimetableEngine.generate(model);
+  assert.equal(result.ok,true);
+  model.preferences={teachers:{teacher:{maxDaily:1}}};
+  const drafts={options:[result.lessons],previous:null};
+  W.saveTimetable(2026,{model,result:{ok:false},drafts});
+  const backup=W.backup(2026);
+  W.restore(backup);
+  const before=[...localStorage.items.entries()];
+  for (const damage of [
+    term=>{term.drafts.options[0][0].slot=41;},
+    term=>{term.drafts.previous={};},
+    term=>{term.model.lockedLessons[0].requirementId='missing';},
+    term=>{term.confirmed={model,result};}
+  ]) {
+    const bad=structuredClone(backup);
+    damage(bad.terms[0]);
+    assert.throws(()=>W.restore(bad),/1학기/);
+    assert.deepEqual([...localStorage.items.entries()],before);
+  }
 });
 
 test('pre-existing different drafts remain independent and reassigning a colliding ID retains both courses', () => {

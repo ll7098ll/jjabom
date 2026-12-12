@@ -19,6 +19,25 @@ function model(count) {
   };
 }
 
+test('완성된 시간표는 부분 배정과 달리 필수 시수, 시간 조건, 교과 배정과 요일 분산까지 확인한다', () => {
+  const m = model(1);
+  const {lessons} = engine.generate(m);
+  assert.equal(engine.validateSchedule(m, lessons), null);
+  assert.equal(engine.validate(m, []), null);
+  assert.match(engine.validateSchedule(m, []), /주당 시수.*0차시/);
+  const excess = [...lessons, {...lessons[0], slot:8}];
+  assert.match(engine.validateSchedule(m, excess), /주당 시수.*2차시/);
+  assert.match(engine.validateSchedule(m, excess.slice(1)), /시간 조건/);
+  m.requirements[0].hours = 2;
+  m.timeRules = [];
+  m.spreadDays = true;
+  assert.match(engine.validateSchedule(m, [...lessons, {...lessons[0], slot:1}]), /요일 분산/);
+  m.integration = {grades:{3:{hours:[2,0,2,2,2]}}};
+  assert.match(engine.validateSchedule(m, excess), /기본시간표/);
+  m.requirements = [];
+  assert.equal(engine.validateSchedule(m, []), null);
+});
+
 test('강당 동시 배정에서도 학급과 담당 교사의 중복은 생성·저장 검증에서 같은 오류를 낸다', () => {
   for (const [key, sharedId, expected] of [['teacherId', 't1', /교사1/], ['classId', 'c1', /3학년 1반/]]) {
     const m = model(2);
