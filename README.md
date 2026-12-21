@@ -112,7 +112,7 @@
 python -m http.server 8000 --bind 127.0.0.1 --directory dist
 ```
 
-테스트 실행 (CI와 동일):
+테스트 실행 (CI와 동일 · 총 288건: Node 265건 + Python 23건):
 
 ```bash
 node --test tests/*.test.cjs
@@ -122,13 +122,13 @@ python -B -m unittest discover -s tests -p "test_*.py" -v
 | 경로 | 역할 |
 | :--- | :--- |
 | [`dist/`](dist/) | 브라우저에서 바로 실행되는 HTML · CSS · JavaScript (GitHub Pages 배포 소스) |
-| [`tests/`](tests/) | Node.js 편성·시수·충돌 테스트 및 Python HWPX·XLSX·브랜드 회귀 테스트 |
-| [`docs/`](docs/) | 교사용 안내서, 출력 서식, 백업·복원, 학사·통합 편성 및 UI/UX 설계 문서 |
+| [`tests/`](tests/) | Node.js 편성·시수·충돌 테스트(265건) 및 Python HWPX·XLSX·브랜드 회귀 테스트(23건) |
+| [`docs/`](docs/) | 교사용 안내서, 출력 서식, 백업·복원, 코드 리뷰 보고서, 학사·통합 편성 및 UI/UX 설계 문서 |
 | [`.github/workflows/pages.yml`](.github/workflows/pages.yml) | `main` 푸시 시 전체 테스트 검증 후 `dist/`를 GitHub Pages에 자동 배포 |
 
 ### 상세 문서
 
-[교사용 안내서](docs/USER_GUIDE.md) · [출력 서식 목록](docs/EXPORT_FORMS.md) · [백업과 복원](docs/BACKUP_AND_RESTORE.md) · [개발 안내서](docs/DEVELOPMENT.md) · [학사일정·시수 계산](docs/ACADEMIC_PLANNER_PLAN.md) · [통합 편성 설계](docs/INTEGRATED_PLANNER_PLAN.md) · [교육계획서 서식 설계](docs/ELEMENTARY_SCHOOL_PLAN_FORMS.md) · [화면과 브랜드](docs/UI_UX_PLAN.md)
+[교사용 안내서](docs/USER_GUIDE.md) · [출력 서식 목록](docs/EXPORT_FORMS.md) · [백업과 복원](docs/BACKUP_AND_RESTORE.md) · [개발 안내서](docs/DEVELOPMENT.md) · [코드 리뷰 보고서](docs/CODE_REVIEW_2026-12-12.md) · [학사일정·시수 계산](docs/ACADEMIC_PLANNER_PLAN.md) · [통합 편성 설계](docs/INTEGRATED_PLANNER_PLAN.md) · [교육계획서 서식 설계](docs/ELEMENTARY_SCHOOL_PLAN_FORMS.md) · [화면과 브랜드](docs/UI_UX_PLAN.md)
 
 ---
 
