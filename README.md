@@ -132,6 +132,12 @@ python -B -m unittest discover -s tests -p "test_*.py" -v
 
 ---
 
+## 라이선스
+
+이 프로젝트는 [MIT 라이선스](./LICENSE)에 따라 배포됩니다.
+
+---
+
 <div align="center">
 
 <picture>
